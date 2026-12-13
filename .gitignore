@@ -1,0 +1,17 @@
+node_modules/
+
+# Build output
+build/
+.react-router/
+
+# Secrets: real values live in Vercel environment variables
+.env
+.env.*
+!.env.example
+
+.vercel
+.DS_Store
+*.log
+
+# Local project notes
+CLAUDE.md
