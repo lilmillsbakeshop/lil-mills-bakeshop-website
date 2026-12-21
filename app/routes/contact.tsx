@@ -49,9 +49,19 @@ export default function Contact({ actionData }: Route.ComponentProps) {
     actionData?.ok === false ? actionData.values : {};
   const hasErrors = Object.keys(errors).length > 0;
 
-  // Clear the form after a successful submission.
+  // After each submission: clear the form on success, or move focus to the
+  // first invalid field (in page order) so keyboard and screen reader users
+  // land on the problem. Runs on every new response, so repeat failures
+  // refocus too.
   useEffect(() => {
-    if (actionData?.ok) formRef.current?.reset();
+    if (!actionData) return;
+    if (actionData.ok) {
+      formRef.current?.reset();
+    } else {
+      formRef.current
+        ?.querySelector<HTMLElement>('[aria-invalid="true"]')
+        ?.focus();
+    }
   }, [actionData]);
 
   return (
@@ -73,12 +83,20 @@ export default function Contact({ actionData }: Route.ComponentProps) {
           )}
         </Box>
         {hasErrors && (
-          <Box role="alert" borderWidth="1px" borderColor="border.error" p="3">
+          <Box
+            role="alert"
+            borderWidth="1px"
+            borderColor="border.error"
+            bg="bg.error"
+            p="3"
+          >
             <Text>Please fix the errors below and try again.</Text>
           </Box>
         )}
 
-        <Form method="post" ref={formRef}>
+        {/* noValidate: skip the browser's own popups so visitors always see
+            our messages (validated on the server, see contactSchema). */}
+        <Form method="post" ref={formRef} noValidate>
           <Stack gap="5">
             <SimpleGrid columns={{ base: 1, md: 2 }} gap="5">
               <Field.Root required invalid={!!errors.firstName}>
