@@ -20,8 +20,14 @@ const config = defineConfig({
     },
     semanticTokens: {
       colors: {
-        "bg.hero": { value: "{colors.gray.200}" },
-        "bg.footer": { value: "{colors.gray.100}" },
+        bg: {
+          hero: { value: "{colors.gray.200}" },
+          footer: { value: "{colors.gray.100}" },
+        },
+        fg: {
+          // Darker than Chakra's default so error text meets 4.5:1 on white.
+          error: { value: "{colors.red.600}" },
+        },
       },
     },
   },

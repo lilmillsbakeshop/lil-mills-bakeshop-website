@@ -7,6 +7,7 @@
 export const site = {
   name: "Lil' Mill's Bakeshop",
   message: "[Coming soon / new ownership message]",
+  contactIntro: "[Short intro: have a question or feedback? Reach out.]",
 
   hours: ["[Days and hours]"],
 

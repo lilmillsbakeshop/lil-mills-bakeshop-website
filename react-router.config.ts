@@ -4,7 +4,7 @@ import { vercelPreset } from "@vercel/react-router/vite";
 export default {
   ssr: true,
   // Public pages to render to static HTML at build time.
-  prerender: ["/"],
+  prerender: ["/", "/contact"],
   presets: [vercelPreset()],
   // Opt in to React Router 8 behavior now to keep the upgrade small.
   future: {
