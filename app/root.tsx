@@ -1,3 +1,4 @@
+import { Container, Heading } from "@chakra-ui/react";
 import {
   isRouteErrorResponse,
   Links,
@@ -9,6 +10,7 @@ import {
 import type { ReactNode } from "react";
 
 import type { Route } from "./+types/root";
+import { SiteShell } from "~/components/layout/SiteShell";
 import { Provider } from "~/components/ui/provider";
 
 export function Layout({ children }: { children: ReactNode }) {
@@ -30,7 +32,11 @@ export function Layout({ children }: { children: ReactNode }) {
 }
 
 export default function App() {
-  return <Outlet />;
+  return (
+    <SiteShell>
+      <Outlet />
+    </SiteShell>
+  );
 }
 
 export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
@@ -38,5 +44,13 @@ export function ErrorBoundary({ error }: Route.ErrorBoundaryProps) {
     ? `${error.status} ${error.statusText}`
     : "Something went wrong";
 
-  return <h1>{message}</h1>;
+  return (
+    <SiteShell>
+      <Container py="16">
+        <Heading as="h1" size="3xl">
+          {message}
+        </Heading>
+      </Container>
+    </SiteShell>
+  );
 }
