@@ -2,13 +2,458 @@
 
 Website for Lil' Mill's Bakeshop, a bakery in Colorado Springs.
 
-## Development
+This README is written for a developer who is new to the project (and maybe new to React Router or Chakra UI). It explains how the site is put together, why, and what to watch out for. If you read only one section before changing code, read [Rules that will save you pain](#rules-that-will-save-you-pain).
 
-Requires Node 24 (pinned in `.nvmrc`).
+## Contents
+
+1. [Status](#status)
+2. [Tech stack](#tech-stack)
+3. [Getting started](#getting-started)
+4. [Project structure](#project-structure)
+5. [How the site works](#how-the-site-works)
+6. [Prerendering](#prerendering)
+7. [Forms and server actions](#forms-and-server-actions)
+8. [Validation with Zod](#validation-with-zod)
+9. [Layout, theme and content](#layout-theme-and-content)
+10. [Accessibility](#accessibility)
+11. [Common tasks](#common-tasks)
+12. [Rules that will save you pain](#rules-that-will-save-you-pain)
+13. [Deployment and maintenance](#deployment-and-maintenance)
+14. [Known limitations and roadmap](#known-limitations-and-roadmap)
+15. [Glossary](#glossary)
+
+## Status
+
+The site is being built in phases.
+
+- **Phase 1 (current): "Coming Soon".** A home page, a Contact page, a navbar, a footer with a mailing list signup, and an "Order online" button that links to an external ordering page. All business content (hours, address, phone, etc.) is **placeholder** text for now.
+- **Phase 2 (later):** the full site, including online ordering (with Square as the source of truth for products, inventory, orders and payments).
+
+Two things are intentionally unfinished, and you should know about them before launch:
+
+- **The forms don't send anything yet.** The Contact form and the mailing list signup validate what people type and then discard it (see [Forms and server actions](#forms-and-server-actions)). An email service and a mailing list provider still need to be chosen and wired in. **Do not launch the site publicly until that is done or the forms are hidden**, because the forms currently tell visitors "Your message has been sent" when it hasn't.
+- **Styling is basic.** Colors, fonts and component styles are neutral placeholders. A branding pass will replace them (see [Layout, theme and content](#layout-theme-and-content)).
+
+## Tech stack
+
+| Tool | What it does here | Notes |
+|---|---|---|
+| [React](https://react.dev) 19 | Builds the UI out of components | |
+| [React Router](https://reactrouter.com) 7, **framework mode** | Routing, server rendering, data loading, form handling | See [How the site works](#how-the-site-works). Docs: make sure the version selector says v7. |
+| [Vite](https://vite.dev) | Dev server and build tool | React Router drives it for you. |
+| [TypeScript](https://www.typescriptlang.org) | Types for everything | `npm run typecheck` checks them. |
+| [Chakra UI](https://chakra-ui.com) v3 | Component library and styling system | **v3 is very different from v2**; many blog posts and AI answers describe v2. Use the v3 docs. |
+| [Zod](https://zod.dev) 4 | Validates form submissions on the server | See [Validation with Zod](#validation-with-zod). |
+| [Vercel](https://vercel.com) | Hosting. Server code runs as Vercel Functions | Uses the `@vercel/react-router` preset. |
+| Node 24, npm | Runtime and package manager | Use npm (not Bun, pnpm or yarn). Node version is pinned in `.nvmrc`. |
+
+**Why React Router 7 and not 8?** Version 8 exists, but the Vercel preset (`@vercel/react-router`) officially supports only 7 at the time of writing ([tracking issue](https://github.com/vercel/vercel/issues/16730)). We already turned on React Router 8's "future flags" in `react-router.config.ts`, so upgrading later should be small. Check that issue before upgrading.
+
+## Getting started
+
+**Prerequisites:** Node 24. If you use a version manager, it reads `.nvmrc` (for example `fnm use` or `nvm use`).
 
 ```sh
-npm install
-npm run dev        # local dev server
-npm run typecheck
-npm run build
+npm install        # install dependencies
+npm run dev        # start the dev server (the terminal prints its address)
+npm run typecheck  # check TypeScript types
+npm run build      # production build (also prerenders pages)
 ```
+
+Things worth knowing:
+
+- **`npm run build` does not check types.** Run `npm run typecheck` before you commit. (It also regenerates the route types, see [Types for routes](#types-for-routes).)
+- The first time you open the dev server, the browser console may show a few "Outdated Optimize Dep" errors while Vite prepares its cache. They go away on reload.
+- There is no "preview the production build locally" script, because production uses Vercel's server setup. To test the real thing, use a Vercel preview deployment. (The prerendered pages in `build/client/` are plain HTML and can be served by any static server, but forms won't work there.)
+- You don't need any environment variables or secrets to run the site today.
+
+## Project structure
+
+```
+app/
+  root.tsx                   The HTML document and the page shell wrapped around every route
+  routes.ts                  The list of URLs and which file handles each one
+  routes/                    One file per page (or per server-only endpoint)
+    home.tsx                 /
+    contact.tsx              /contact  (page + form + server action)
+    subscribe.ts             /subscribe  (server-only: receives the footer signup form)
+  components/
+    layout/                  SiteShell, Navbar (with mobile menu), Footer
+    SubscribeForm.tsx        The mailing list form shown in the footer
+    OrderButton.tsx          The "Order online" button, used in several places
+    ui/provider.tsx          Hooks the Chakra theme into the app
+  config/site.ts             ALL business text/links (name, hours, address, ...)
+  lib/
+    schemas.server.ts        Zod schemas: the rules each form must follow
+    validation.server.ts     validateForm(): runs a schema against submitted form data
+  theme.ts                   Chakra theme: fonts, colors, design tokens
+react-router.config.ts       Rendering settings (which pages are prerendered, Vercel preset)
+vite.config.ts               Vite config (React Router plugin, plus the ~/ shortcut for app/)
+.nvmrc                       Node version
+```
+
+`.react-router/` (generated types) and `build/` (build output) are created automatically and are not committed.
+
+## How the site works
+
+### The big picture
+
+Most React apps ship an almost-empty HTML page and build everything in the browser. That is slow on phones and bad for search engines. In **framework mode**, React Router runs your React code in **two places**:
+
+1. **On the server** (or at build time): React renders each page to real HTML, so visitors and search engines get complete content immediately.
+2. **In the browser**: once the page's JavaScript loads, React **hydrates** the HTML, meaning it attaches event handlers so buttons, menus and forms become interactive. After that, clicking a link doesn't reload the page; React Router fetches only the data the next page needs and swaps the content.
+
+The takeaway: **your component code runs in both places**. Code that only makes sense in a browser (using `window`, reading the current time or a random number while rendering) needs care, because the server and browser must produce the same HTML on first render or React logs a "hydration mismatch" warning.
+
+```
+Visitor requests /contact
+        |
+        v
+   Is /contact prerendered?  --yes-->  Vercel serves the ready-made HTML file (fast, no server code)
+        | no
+        v
+   A Vercel Function runs: loader (if any) -> React renders HTML -> sent to the browser
+        |
+        v
+   Browser shows the HTML right away, then JavaScript loads and hydrates it
+        |
+        v
+   From now on, links and forms are handled by React Router in the browser
+```
+
+### Routes and route modules
+
+A **route** connects a URL to a file. Routes are **configured, not file-based**: creating a file in `app/routes/` does nothing until you list it in `app/routes.ts`:
+
+```ts
+export default [
+  index("routes/home.tsx"),                // /
+  route("contact", "routes/contact.tsx"),  // /contact
+  route("subscribe", "routes/subscribe.ts"), // /subscribe (no page)
+] satisfies RouteConfig;
+```
+
+Each file in `app/routes/` is a **route module**. React Router looks for specific named exports:
+
+| Export | Runs where | What it is for |
+|---|---|---|
+| `default` (a component) | server **and** browser | The page itself |
+| `meta` | server and browser | The page title and description (`<title>`, `<meta>`) |
+| `loader` | **server only** | Fetch data before the page renders (not used yet; Phase 2) |
+| `action` | **server only** | Handle a form submission (`POST`) |
+| `ErrorBoundary` | server and browser | What to show if something throws (ours is in `root.tsx`) |
+
+A route with an `action` (or `loader`) but **no default component** is a **resource route**: just an endpoint with no page. `/subscribe` is one.
+
+`root.tsx` is the parent of every route. Its `Layout` export builds the `<html>` document, and its default component wraps every page in the site shell (navbar, footer) and renders the current page where `<Outlet />` is.
+
+### Types for routes
+
+Each route module gets generated types, imported like this:
+
+```ts
+import type { Route } from "./+types/contact";
+```
+
+That's how `actionData`, `loaderData` and `params` get correct types without you writing them. The generated files live in `.react-router/` (not committed). If your editor can't find `./+types/...`, run `npm run typecheck` once to regenerate them.
+
+### The server/browser boundary
+
+Some code must never reach the browser (secrets, anything that talks to Square or an email service). The rules:
+
+- `loader` and `action` functions are removed from the browser bundle automatically.
+- Put server-only helpers in files named `*.server.ts` (like `schemas.server.ts`). The build fails if browser code tries to import one, which protects you from accidents.
+- `process.env.SOMETHING` works only on the server. Environment variables starting with `VITE_` are **public**, copied into the browser JavaScript. Never put a secret in one.
+- Whatever a `loader` or `action` **returns** is sent to the browser. Return only the fields the page needs, never a whole database or API object.
+
+## Prerendering
+
+**What it is.** Normally the server renders a page's HTML each time someone requests it. **Prerendering** renders it **once, during `npm run build`**, and saves it as a plain HTML file.
+
+**How it works here.** In `react-router.config.ts`:
+
+```ts
+prerender: ["/", "/contact"],
+```
+
+When you run `npm run build`, the output includes lines like `Prerender (html): / -> build/client/index.html`. Vercel serves those files directly from its CDN. The browser then loads the JavaScript and hydrates, exactly as described above. Forms on prerendered pages still work: submitting one sends a request to the route's `action`, which runs on the server at that moment.
+
+**Why it matters.**
+
+- **SEO and link previews:** search engines and social sites see real content immediately.
+- **Speed:** a static file from a CDN is the fastest possible response.
+- **Resilience and cost:** no server code runs when someone just views the page.
+
+**The rules.**
+
+1. **Every new public, static page must be added to the `prerender` list.** If you forget, the page still works but is rendered on demand instead.
+2. **A `loader` on a prerendered page runs at build time, not per visitor.** The data is frozen into the HTML until the next deploy. So **never prerender pages whose data changes** (Phase 2's shop, product availability, anything from Square or a CMS). Leave those out of `prerender` so they render on each request.
+3. Pages with dynamic URLs (like `/products/:slug`) can only be prerendered if you list every concrete path.
+
+**How to check it.** Run `npm run build` and look for the `Prerender (html)` lines. Open `build/client/index.html` to see the generated HTML.
+
+## Forms and server actions
+
+This is the most important concept for anyone adding features. React Router handles forms the way the web always did (a form `POST`s to a URL) and adds smooth enhancements when JavaScript is available.
+
+### The flow, step by step (Contact form)
+
+```
+1. Visitor fills in the form and clicks Submit
+2. <Form method="post"> sends the fields to this route's `action`  (a Vercel Function)
+3. The action:
+      reads request.formData()
+      validates it with a Zod schema           (never trust the browser)
+      returns { ok: false, errors, values } (status 400)  OR  { ok: true }
+4. React Router hands the result to your component as `actionData`
+5. The component re-renders: shows errors, or a success message
+6. (Any loaders on the page are re-run too, so page data stays fresh)
+```
+
+The route's whole backend is the `action` export in [`app/routes/contact.tsx`](app/routes/contact.tsx):
+
+```tsx
+export async function action({ request }: Route.ActionArgs) {
+  const result = validateForm(contactSchema, await request.formData());
+
+  if (!result.success) {
+    return data({ ok: false as const, errors: result.errors, values: result.values }, { status: 400 });
+  }
+  // TODO: send the email here
+  return { ok: true as const };
+}
+```
+
+and the component reads the result:
+
+```tsx
+export default function Contact({ actionData }: Route.ComponentProps) {
+  const errors = actionData?.ok === false ? actionData.errors : {};
+  ...
+  <Form method="post" noValidate> ... </Form>
+```
+
+### Why this design
+
+- **No separate API.** The form and its backend live in the same file.
+- **It works without JavaScript.** The Contact form is a normal HTML form posting to a URL; the server responds with a fresh page. JavaScript only makes it smoother (no full reload).
+- **Typed end to end.** `actionData` is typed from whatever your `action` returns.
+
+### Two kinds of form in this project
+
+| | Contact form | Footer mailing list form |
+|---|---|---|
+| Lives in | `routes/contact.tsx` (page) | `components/SubscribeForm.tsx`, shown on every page |
+| Submitted with | `<Form>` (navigates to the result) | `useFetcher` (submits in the background, no navigation) |
+| Handled by | the `action` in `contact.tsx` | the `action` in `routes/subscribe.ts` (a resource route) |
+| Works without JavaScript | Yes | **No** (would show raw JSON; see [limitations](#known-limitations-and-roadmap)) |
+
+Use a **fetcher + resource route** when a form lives somewhere that isn't "its own page" (like a footer).
+
+### Behavior details you'll want to preserve
+
+- **`noValidate` on the forms.** This turns off the browser's own popups ("Please fill out this field") so visitors always see **our** messages from the server. The fields still have `required`, which keeps them semantically required for assistive technology.
+- **Focus moves to the first invalid field** after an error response (a small `useEffect`), so keyboard and screen reader users land on the problem.
+- **Live regions.** A `role="status"` area (success) is always rendered so screen readers announce changes; errors use `role="alert"`.
+- **Pending state.** `useNavigation().state` (or `fetcher.state`) is `"submitting"` while a request is in flight; the buttons show "Sending…".
+
+### Security notes
+
+- **An `action` is a public endpoint.** Anyone, including bots, can send it any data without using your form. Validate everything on the server. Never trust a price, an ID or a hidden field from the browser.
+- **Don't log personal data.** The stub actions log only that a submission arrived, never the name, email or message.
+- **Spam protection isn't added yet** (for example a honeypot field or a challenge like Cloudflare Turnstile). Add it when wiring up real sending.
+
+### Current status: stubs
+
+After validation passes, both actions do nothing (`TODO` comments mark the spot). To make them real you will add an email service (Contact) and a mailing list provider (subscribe). Keep API keys in Vercel environment variables.
+
+## Validation with Zod
+
+[Zod](https://zod.dev) lets you describe what valid data looks like once, then check data against it.
+
+**1. Describe the rules** in [`app/lib/schemas.server.ts`](app/lib/schemas.server.ts):
+
+```ts
+export const contactSchema = z.object({
+  firstName: requiredText("First name", 100),   // trimmed, 1 to 100 characters
+  lastName: requiredText("Last name", 100),
+  email: emailSchema,                           // trimmed, valid email, up to 254 characters
+  message: requiredText("Message", 5000),
+});
+```
+
+The strings are the messages visitors see, so keep them short and friendly.
+
+**2. Check submitted data** in an action with `validateForm` from [`app/lib/validation.server.ts`](app/lib/validation.server.ts):
+
+```ts
+const result = validateForm(contactSchema, await request.formData());
+
+if (!result.success) {
+  // result.errors: { email: "Enter a valid email address." }  (first error per field)
+  // result.values: what was typed, so the form can be refilled
+}
+// otherwise result.data is typed and trimmed: { firstName, lastName, email, message }
+```
+
+**To add a field:** add it to the schema, then add a matching `<Field.Root>` with an `<Input name="...">` in the component. The `name` must match the schema key.
+
+Zod lives only in `*.server.ts` files, so it is **not** sent to the browser.
+
+*Why not react-hook-form?* React Router's `<Form>` plus an `action` already covers submitting, errors and pending state, and it keeps the no-JavaScript behavior. Reconsider only if a future form needs heavy client-side logic (many dynamic fields, multi-step wizards).
+
+## Layout, theme and content
+
+### The page shell
+
+[`SiteShell`](app/components/layout/SiteShell.tsx) wraps every page (and the error page): a skip link, the `Navbar`, the page inside `<main>`, then the `Footer`. Change something here and it changes everywhere.
+
+- **Navbar:** on screens `md` and wider, the links sit in the bar. Below that, they collapse into a hamburger button that opens a Chakra `Drawer` (it traps keyboard focus, closes on Escape and returns focus to the button). The "Order online" button stays visible on the right at every size.
+- **Footer:** holds the mailing list signup, hours, address, contact links and social links, and appears on every page.
+
+### Content: `app/config/site.ts`
+
+Every business detail (name, message, hours, address, phone, email, social links, order URL, nav links, signup text) lives in [`app/config/site.ts`](app/config/site.ts). Components read from it and contain no business text. **Today all of it is placeholder.** To update the site's info, edit this one file.
+
+### Theme: `app/theme.ts`
+
+[`app/theme.ts`](app/theme.ts) is the single place for colors, fonts and design tokens. It uses Chakra v3's intended customization approach:
+
+```ts
+const config = defineConfig({ theme: { tokens: {...}, semanticTokens: {...} } });
+export const system = createSystem(defaultConfig, config);
+```
+
+- `defaultConfig` is Chakra's full default theme; you only write what you change.
+- `createSystem` merges your changes and produces the `system` that [`provider.tsx`](app/components/ui/provider.tsx) gives to Chakra. Chakra turns tokens into CSS variables.
+
+**Tokens vs semantic tokens vs recipes**
+
+| Layer | What it is | Example here |
+|---|---|---|
+| **tokens** | Raw values: a color, a font stack, a spacing size | the `fonts` stack |
+| **semantic tokens** | Values named by *purpose*, pointing at tokens, and able to vary by condition (for example dark mode) | `bg.hero`, `bg.footer`, `fg.error` |
+| **recipes** | Default styles for a component (button, input...) | not used yet |
+
+Components should refer to purposes, not raw colors: `bg="bg.hero"`, not `bg="#e4e4e7"`. Then rebranding means editing `theme.ts`, not hunting through components.
+
+**How it should grow with the brand**
+
+1. Add the brand color scale (and fonts) under `tokens`.
+2. Point the semantic tokens (`bg.hero`, `bg.footer`, ...) at the new colors.
+3. Restyle buttons, inputs and links through `recipes` so every instance changes at once.
+4. **Fonts:** setting a font family in the theme only *names* it. You must also load the font file (for example from Google Fonts or self-hosted) in `root.tsx`.
+5. The site is light-mode only. Decide about dark mode as part of branding.
+6. **Re-check text contrast (at least 4.5:1)** whenever colors change.
+
+**Gotcha we already hit:** write overrides as **nested** objects (`fg: { error: { value: ... } }`), not dotted keys (`"fg.error": ...`). A dotted key looks right in code but Chakra's default can silently win in the browser. This is why error text is darkened to `red.600`: the default red failed the contrast requirement.
+
+**A branding pass is planned.** Right now fonts, colors, spacing and component styles are deliberately basic.
+
+## Accessibility
+
+The site should stay usable with a keyboard and a screen reader. We follow best practices without going overboard:
+
+- Skip link as the first tab stop, and proper landmarks: `header`, `nav`, `main`, `footer`.
+- **One `h1` per page**, and headings in order (`h1`, then `h2`...). Every page needs a unique `<title>` (the `meta` export).
+- Every form input has a label. Error messages are linked to their input (Chakra's `Field` does this). Success and error messages are announced via live regions.
+- Everything works with the keyboard. Focus is always visible. Menus return focus where it came from.
+- Text contrast of at least 4.5:1. Tap targets of about 44px for primary controls.
+- Use real `<button>` and `<a>` elements. Avoid custom ARIA roles unless there is no native element.
+
+**How to check:** use the browser's built-in Lighthouse audit or the free axe DevTools extension on every page, and tab through each page with your keyboard. Chakra and React Router handle a lot (the drawer, `aria-current` on the active link), so most problems come from custom markup and from color changes.
+
+## Common tasks
+
+### Change the business information
+Edit [`app/config/site.ts`](app/config/site.ts). Nothing else.
+
+### Add a new page
+1. Create `app/routes/about.tsx` with a default component and a `meta` export (title and description).
+2. Register it in `app/routes.ts`: `route("about", "routes/about.tsx")`.
+3. If it is public and its content doesn't change per visit, add `"/about"` to `prerender` in `react-router.config.ts`.
+4. Add a link in `nav` (and the footer if appropriate) in `app/config/site.ts` / the components that render it.
+5. Give it exactly one `h1`, then run `npm run typecheck`, then check it with the keyboard and axe.
+
+### Add a field to the Contact form
+1. Add the field to `contactSchema` in `schemas.server.ts`.
+2. Add a `<Field.Root>` and `<Input name="newField">` in `routes/contact.tsx` (copy an existing one, including `invalid={!!errors.newField}` and `<Field.ErrorText>`).
+3. When email sending exists, include the field in the message.
+
+### Add a new form
+1. Add a schema to `schemas.server.ts`.
+2. Write an `action` that calls `validateForm`, as in `contact.tsx`.
+3. Render it with `<Form method="post" noValidate>` (page form) or a `fetcher` pointing at a resource route (form that lives in a shared component).
+4. Copy the focus-first-error and live-region behavior from the existing forms.
+
+### Change colors or fonts
+Edit `app/theme.ts` (see [Theme](#theme-appthemets)). Re-check contrast afterward.
+
+### Change the "Order online" link
+Edit `orderUrl` in `app/config/site.ts`. It currently holds a placeholder that must be confirmed with the owner before launch.
+
+## Rules that will save you pain
+
+1. **Run `npm run typecheck` before every commit.** The build does not type-check.
+2. **Register every new route** in `app/routes.ts`, and add public static pages to `prerender`.
+3. **Never prerender pages with changing data** (shop, stock, anything from Square or a CMS).
+4. **Keep secrets out of the repo.** They go in Vercel environment variables. Anything prefixed `VITE_` is public. If you add env vars, list their *names* (not values) in a committed `.env.example`.
+5. **Server-only code goes in `*.server.ts` files** and in `loader`/`action` functions.
+6. **Validate every action on the server** and never trust data from the browser. Don't log personal data.
+7. **Use theme tokens and the site config**, not hardcoded colors and business text.
+8. **Keep the accessibility baseline** (see above), especially when restyling.
+9. **Check the docs version.** React Router: v7 (older "Remix" and v6 answers differ). Chakra UI: v3 (v2 answers use different APIs: `extendTheme`, `isInvalid`, etc.). Zod: v4.
+10. **Avoid hydration mismatches.** Don't render `new Date()`, `Math.random()` or `window` values directly in a component; the server and browser would disagree. Put browser-only logic in `useEffect`.
+11. **Don't import server code into components.** If the build errors about a `.server` module, you did.
+12. **Small, focused commits** with clear messages.
+
+## Deployment and maintenance
+
+**Hosting.** The site is built for [Vercel](https://vercel.com). Once the Vercel project is connected to the GitHub repository, pushing triggers a build: branches get their own **preview deployments** (a temporary URL you can test and share), and the production branch deploys to the live site. The build runs `npm run build`, and the `@vercel/react-router` preset turns the server code into Vercel Functions and serves the prerendered pages as static files. The preset is configured in `react-router.config.ts`; you shouldn't need a `vercel.json`.
+
+**Environment variables.** None are needed today. When you add them (email keys, Square tokens), set them in the Vercel project settings, not in the repo.
+
+**Domains and DNS.** Domain and email setup are not stored in this repo. Before changing DNS records, note the existing email-related records (MX, SPF, DKIM) so email keeps working.
+
+**Routine upkeep**
+
+- Update dependencies periodically (`npm outdated`, then update, then run `npm run typecheck` and `npm run build`, then click through the site).
+- Watch Node's support schedule and move `.nvmrc` and `engines` in `package.json` forward before a version reaches end of life.
+- `npm audit` may report advisories from a dependency of `@vercel/react-router` for which no fix existed at the time of writing; they affect build-time tooling, not visitors. Re-check occasionally.
+- **React Router 8:** upgrade once `@vercel/react-router` officially supports it. The future flags in `react-router.config.ts` are already on, so the jump should be small.
+- Keep the Vercel CLI current if you use it (`npm i -g vercel@latest`).
+
+## Known limitations and roadmap
+
+**Known limitations (Phase 1)**
+
+- Forms are **stubs**: validated, then discarded. Real email sending and mailing list storage are not built (launch blocker).
+- The footer signup requires JavaScript, as does the mobile menu. Without JavaScript the Contact form, links and the Order online button still work.
+- All business content is placeholder, and the "Order online" link points to a placeholder that must be confirmed.
+- Styling is basic; the branding pass is still to come (colors, fonts, logo, favicon, component styles, final footer and navbar polish).
+- Spam protection on the forms is not added yet.
+
+**Likely next steps**
+
+1. Choose and wire an email service (Contact) and a mailing list provider (signup), add spam protection, migrate the existing subscriber list.
+2. Replace placeholder content in `app/config/site.ts`.
+3. Branding pass in `app/theme.ts`.
+4. Deploy to a Vercel preview and test the forms end to end.
+5. **Phase 2:** online ordering with Square, plus a way for the owner to post announcements and specials herself (for example a headless CMS). Pages showing that kind of data must **not** be prerendered; render them on request, with a short cache.
+
+## Glossary
+
+- **Framework mode:** React Router doing the routing *and* server rendering, data loading and builds (as opposed to a plain browser-only React Router).
+- **Route / route module:** a URL and the file that handles it, with named exports like `loader`, `action`, `meta` and a default component.
+- **Loader:** server-only function that fetches data for a page before it renders.
+- **Action:** server-only function that handles a form submission (`POST`).
+- **Resource route:** a route with an action or loader but no page (just an endpoint).
+- **SSR (server-side rendering):** React turning components into HTML on the server for each request.
+- **Prerender:** turning a page into a static HTML file once, at build time.
+- **Hydration:** React attaching event handlers to server-rendered HTML in the browser so it becomes interactive.
+- **Hydration mismatch:** the browser's first render differing from the server's HTML, which React warns about.
+- **Fetcher:** React Router's way to submit a form or load data in the background without navigating.
+- **Design token / semantic token:** a named design value (a color, a font) / a value named by its purpose (`bg.hero`) that points to a token.
+- **Recipe:** Chakra's default styling for a component, which can be customized in the theme.
+- **Live region:** an area of the page that screen readers announce when its content changes (`role="status"`, `role="alert"`).
+- **Vercel Function:** a small piece of server code Vercel runs on demand; our loaders and actions become Vercel Functions.
