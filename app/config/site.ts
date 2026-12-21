@@ -9,6 +9,12 @@ export const site = {
   message: "[Coming soon / new ownership message]",
   contactIntro: "[Short intro: have a question or feedback? Reach out.]",
 
+  subscribe: {
+    heading: "[Subscribe to get exclusive updates]",
+    button: "[Join our mailing list]",
+    note: "[Short consent / privacy note]",
+  },
+
   hours: ["[Days and hours]"],
 
   address: {

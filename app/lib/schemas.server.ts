@@ -29,3 +29,7 @@ export const contactSchema = z.object({
   email: emailSchema,
   message: requiredText("Message", 5000),
 });
+
+export const subscribeSchema = z.object({
+  email: emailSchema,
+});

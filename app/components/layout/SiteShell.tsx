@@ -1,11 +1,11 @@
 import { Box, Flex, SkipNavContent, SkipNavLink } from "@chakra-ui/react";
 import type { ReactNode } from "react";
 
+import { Footer } from "./Footer";
 import { Navbar } from "./Navbar";
 
 /**
- * Page frame shared by every route: skip link, header/nav, main content.
- * Footer is added in a later step.
+ * Page frame shared by every route: skip link, header/nav, main content, footer.
  */
 export function SiteShell({ children }: { children: ReactNode }) {
   return (
@@ -18,6 +18,7 @@ export function SiteShell({ children }: { children: ReactNode }) {
           {children}
         </Flex>
       </SkipNavContent>
+      <Footer />
     </Flex>
   );
 }
