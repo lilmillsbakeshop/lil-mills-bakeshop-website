@@ -14,17 +14,9 @@ import { useEffect, useRef } from "react";
 import { data, Form, useNavigation } from "react-router";
 
 import { site } from "~/config/site";
-import {
-  checkEmail,
-  checkRequired,
-  compactErrors,
-  getText,
-  type FieldErrors,
-} from "~/lib/validation.server";
+import { contactSchema } from "~/lib/schemas.server";
+import { validateForm, type FormErrors } from "~/lib/validation.server";
 import type { Route } from "./+types/contact";
-
-type ContactField = "firstName" | "lastName" | "email" | "message";
-type ContactValues = Record<ContactField, string>;
 
 export const meta: Route.MetaFunction = () => [
   { title: `Contact | ${site.name}` },
@@ -32,22 +24,10 @@ export const meta: Route.MetaFunction = () => [
 ];
 
 export async function action({ request }: Route.ActionArgs) {
-  const formData = await request.formData();
-  const values: ContactValues = {
-    firstName: getText(formData, "firstName"),
-    lastName: getText(formData, "lastName"),
-    email: getText(formData, "email"),
-    message: getText(formData, "message"),
-  };
+  const result = validateForm(contactSchema, await request.formData());
 
-  const errors: FieldErrors<ContactField> = compactErrors({
-    firstName: checkRequired(values.firstName, "First name", 100),
-    lastName: checkRequired(values.lastName, "Last name", 100),
-    email: checkEmail(values.email),
-    message: checkRequired(values.message, "Message", 5000),
-  });
-
-  if (Object.keys(errors).length > 0) {
+  if (!result.success) {
+    const { errors, values } = result;
     return data({ ok: false as const, errors, values }, { status: 400 });
   }
 
@@ -64,8 +44,8 @@ export default function Contact({ actionData }: Route.ComponentProps) {
   const sending = navigation.state === "submitting";
   const formRef = useRef<HTMLFormElement>(null);
 
-  const errors = actionData?.ok === false ? actionData.errors : {};
-  const values: Partial<ContactValues> =
+  const errors: FormErrors = actionData?.ok === false ? actionData.errors : {};
+  const values: Record<string, string> =
     actionData?.ok === false ? actionData.values : {};
   const hasErrors = Object.keys(errors).length > 0;
 

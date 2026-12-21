@@ -1,50 +1,41 @@
+import type { z } from "zod";
+
 /**
- * Server-side form validation helpers.
+ * Validate submitted form data against a zod schema.
  *
  * Never trust the browser: native `required` attributes are a convenience,
  * but every action must validate again here.
  */
 
-export type FieldErrors<K extends string> = Partial<Record<K, string>>;
+/** Field name -> error message (first error only), for fields that failed. */
+export type FormErrors = Partial<Record<string, string>>;
 
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export type FormResult<S extends z.ZodType> =
+  | { success: true; data: z.output<S> }
+  | {
+      success: false;
+      errors: FormErrors;
+      /** What was submitted, so the form can be redisplayed. */
+      values: Record<string, string>;
+    };
 
-/** Read a text field from form data as a trimmed string ("" if missing). */
-export function getText(formData: FormData, key: string): string {
-  const value = formData.get(key);
-  return typeof value === "string" ? value.trim() : "";
-}
-
-/** Returns an error message for a required text field, or undefined if valid. */
-export function checkRequired(
-  value: string,
-  label: string,
-  maxLength: number,
-): string | undefined {
-  if (!value) return `${label} is required.`;
-  if (value.length > maxLength) {
-    return `${label} must be ${maxLength} characters or fewer.`;
+export function validateForm<S extends z.ZodType>(
+  schema: S,
+  formData: FormData,
+): FormResult<S> {
+  // Only text fields; ignore file uploads.
+  const values: Record<string, string> = {};
+  for (const [key, value] of formData) {
+    if (typeof value === "string") values[key] = value;
   }
-  return undefined;
-}
 
-/** Returns an error message for a required email field, or undefined if valid. */
-export function checkEmail(value: string): string | undefined {
-  if (!value) return "Email is required.";
-  if (value.length > 254 || !EMAIL_PATTERN.test(value)) {
-    return "Enter a valid email address.";
-  }
-  return undefined;
-}
+  const parsed = schema.safeParse(values);
+  if (parsed.success) return { success: true, data: parsed.data };
 
-/** Drop undefined entries so `Object.keys(errors).length` means "has errors". */
-export function compactErrors<K extends string>(
-  errors: Record<K, string | undefined>,
-): FieldErrors<K> {
-  const result: FieldErrors<K> = {};
-  for (const key of Object.keys(errors) as K[]) {
-    const message = errors[key];
-    if (message) result[key] = message;
+  const errors: FormErrors = {};
+  for (const issue of parsed.error.issues) {
+    const field = String(issue.path[0] ?? "");
+    if (field && !(field in errors)) errors[field] = issue.message;
   }
-  return result;
+  return { success: false, errors, values };
 }
