@@ -31,9 +31,9 @@ export const site = {
     { label: "Facebook", href: "https://www.facebook.com" },
   ],
 
-  // External ordering page. Currently the old Cash App pre-order link;
-  // confirm with the owner before launch.
-  orderUrl: "https://cash.app/$wildrosepreorders",
+  // External ordering page. PLACEHOLDER: must be replaced with an ordering
+  // page that carries only the Lil' Mill's brand before launch.
+  orderUrl: "https://example.com/order",
 
   // Main navigation, in display order (used by the navbar and mobile menu).
   nav: [
