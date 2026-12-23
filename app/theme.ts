@@ -25,8 +25,9 @@ const config = defineConfig({
           footer: { value: "{colors.gray.100}" },
         },
         fg: {
-          // Darker than Chakra's default so error text meets 4.5:1 on white.
-          error: { value: "{colors.red.600}" },
+          // Darker than Chakra's default so error text meets 4.5:1 on white
+          // and on the light-gray footer (red.600 is only 4.4:1 there).
+          error: { value: "{colors.red.700}" },
         },
       },
     },

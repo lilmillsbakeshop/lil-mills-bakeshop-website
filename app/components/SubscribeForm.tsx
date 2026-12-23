@@ -79,8 +79,21 @@ export function SubscribeForm() {
       </Text>
       {/* Always rendered so screen readers announce changes to it. */}
       <Box role="status" mt="2">
-        {result?.ok && <Text fontWeight="medium">Thanks for subscribing!</Text>}
+        {result?.ok && (
+          <Text fontWeight="medium">
+            Thanks! Check your email and click the link to confirm your
+            subscription.
+          </Text>
+        )}
       </Box>
+      {result?.ok === false && result.failed && (
+        <Box role="alert" mt="2">
+          <Text color="fg.error">
+            Sorry, we couldn't sign you up right now. Please try again in a
+            moment.
+          </Text>
+        </Box>
+      )}
     </Box>
   );
 }

@@ -31,7 +31,7 @@ The site is being built in phases.
 
 Two things are intentionally unfinished, and you should know about them before launch:
 
-- **The mailing list signup doesn't store anything yet.** The Contact form sends real email (see [Sending email](#sending-email-contact-form)), but the footer signup still validates what people type and then discards it, while telling visitors they're subscribed. It will be connected to the mailing list provider (Mailchimp). **Do not launch the site publicly until that is done or the signup is hidden.**
+- **Both forms are wired to real services** (Contact sends email through Resend, the footer signup adds people to Mailchimp), but they only work once the environment variables are set (see [Sending email](#sending-email-contact-form) and [Mailing list signup](#mailing-list-signup-footer-form)). Without them, each form shows a "couldn't send" message instead of pretending it worked. **Before launch, add the variables in Vercel and test both forms on a preview deployment.**
 - **Styling is basic.** Colors, fonts and component styles are neutral placeholders. A branding pass will replace them (see [Layout, theme and content](#layout-theme-and-content)).
 
 ## Tech stack
@@ -65,7 +65,7 @@ Things worth knowing:
 - **`npm run build` does not check types.** Run `npm run typecheck` before you commit. (It also regenerates the route types, see [Types for routes](#types-for-routes).)
 - The first time you open the dev server, the browser console may show a few "Outdated Optimize Dep" errors while Vite prepares its cache. They go away on reload.
 - There is no "preview the production build locally" script, because production uses Vercel's server setup. To test the real thing, use a Vercel preview deployment. (The prerendered pages in `build/client/` are plain HTML and can be served by any static server, but forms won't work there.)
-- You only need environment variables to test **sending email** locally (see [Sending email](#sending-email-contact-form)). Without them everything else works, and submitting the Contact form shows a friendly "couldn't send" message.
+- You only need environment variables to test **sending email or mailing list signups** locally (see [Sending email](#sending-email-contact-form) and [Mailing list signup](#mailing-list-signup-footer-form)). Without them everything else works, and submitting the Contact form shows a friendly "couldn't send" message.
 
 ## Project structure
 
@@ -76,7 +76,7 @@ app/
   routes/                    One file per page (or per server-only endpoint)
     home.tsx                 /
     contact.tsx              /contact  (page + form + server action that sends the email)
-    subscribe.ts             /subscribe  (server-only: receives the footer signup form)
+    subscribe.ts             /subscribe  (server-only: receives the footer signup form, adds the person to Mailchimp)
   components/
     layout/                  SiteShell, Navbar (with mobile menu), Footer
     SubscribeForm.tsx        The mailing list form shown in the footer
@@ -88,6 +88,7 @@ app/
     schemas.server.ts        Zod schemas: the rules each form must follow
     email.server.ts          sendContactEmail(): sends the Contact message through Resend
     honeypot.ts              The spam-trap field name and the check used by the actions
+    mailchimp.server.ts      addSubscriber(): adds a signup to the Mailchimp audience
     validation.server.ts     validateForm(): runs a schema against submitted form data
   theme.ts                   Chakra theme: fonts, colors, design tokens
 react-router.config.ts       Rendering settings (which pages are prerendered, Vercel preset)
@@ -271,7 +272,7 @@ Use a **fetcher + resource route** when a form lives somewhere that isn't "its o
 
 - **An `action` is a public endpoint.** Anyone, including bots, can send it any data without using your form. Validate everything on the server. Never trust a price, an ID or a hidden field from the browser.
 - **Don't log personal data.** Log which step failed (for example the name of a missing setting), never the name, email or message someone submitted.
-- **Spam protection is partial.** Both forms have a **honeypot** (see below), which stops simple bots. Still to add before launch: a rate limit on `/contact` and `/subscribe` (Vercel firewall), and double opt-in on the mailing list. A challenge such as Cloudflare Turnstile can be added later if spam gets through; it needs JavaScript, so the Contact form would stop working without it.
+- **Spam protection is partial.** Both forms have a **honeypot** (see below), which stops simple bots. Mailchimp's double opt-in also protects the signup. Still to add before launch: a rate limit on `/contact` and `/subscribe` (Vercel firewall). A challenge such as Cloudflare Turnstile can be added later if spam gets through; it needs JavaScript, so the Contact form would stop working without it.
 
 ### Honeypot (spam trap)
 
@@ -311,7 +312,29 @@ If sending fails (missing settings, Resend down, bad key), the action returns a 
 
 **DNS.** The sending subdomain's DNS records (added in the domain registrar, as Resend instructs) must stay in place or email will stop sending or land in spam. They live on the `send.` subdomain only and don't touch the main domain's mail.
 
-**Mailing list vs. this.** This is for one-off messages to the bakery. Newsletters go through a separate mailing list service (Mailchimp), which handles lists and unsubscribe links. The footer signup will be connected to it.
+**Mailing list vs. this.** This is for one-off messages to the bakery. Newsletters go through a separate mailing list service (Mailchimp), which handles lists and unsubscribe links. See the next section.
+
+### Mailing list signup (footer form)
+
+The footer form posts (with a fetcher) to the `/subscribe` resource route, whose action calls `addSubscriber()` in [`app/lib/mailchimp.server.ts`](app/lib/mailchimp.server.ts). That function calls Mailchimp's Marketing API with plain `fetch` (no SDK).
+
+How a signup is stored:
+
+- The address is **added or updated** with `status_if_new: "pending"`. For a **new** address, Mailchimp emails a confirmation link and only subscribes the person after they click it (**double opt-in**). This stops bots from signing up other people's addresses. That is why the success message says to check your email.
+- For an address that is **already on the audience** we send no `status`, so nothing changes. Someone who unsubscribed is never silently resubscribed, and the form never reveals whether an address was already on the list.
+- If Mailchimp is unreachable, rejects the request, or the settings are missing, the action returns a 500 with `failed: true` and the footer shows "Sorry, we couldn't sign you up right now". It never shows the success message unless Mailchimp accepted the address.
+- Logs contain only the HTTP status and Mailchimp's short error title, never the email address.
+
+**Environment variables** (names in [`.env.example`](.env.example)):
+
+| Variable | What it is |
+|---|---|
+| `MAILCHIMP_API_KEY` | A Mailchimp API key. It ends in a **server prefix** (for example `-us6`) that decides which Mailchimp host the code calls |
+| `MAILCHIMP_AUDIENCE_ID` | The ID of the audience (list) that signups are added to |
+
+**To test locally:** add both to your `.env`, restart `npm run dev`, and sign up with an address you control. Then open the confirmation email and click it. A test address stays in the real audience, so archive or delete it afterwards in Mailchimp. To test the failure path, leave the variables out.
+
+**The confirmation email** (its sender name, text and branding) is set in Mailchimp, in the audience's signup form settings, not in this repo.
 
 ## Validation with Zod
 
@@ -457,7 +480,7 @@ Edit `orderUrl` in `app/config/site.ts`. It currently holds a placeholder that m
 
 **Hosting.** The site is built for [Vercel](https://vercel.com). Once the Vercel project is connected to the GitHub repository, pushing triggers a build: branches get their own **preview deployments** (a temporary URL you can test and share), and the production branch deploys to the live site. The build runs `npm run build`, and the `@vercel/react-router` preset turns the server code into Vercel Functions and serves the prerendered pages as static files. The preset is configured in `react-router.config.ts`; you shouldn't need a `vercel.json`.
 
-**Environment variables.** Set them in the Vercel project settings, not in the repo. Today: `RESEND_API_KEY`, `CONTACT_FROM_EMAIL` and `CONTACT_TO_EMAIL` (see [Sending email](#sending-email-contact-form)). Later: the mailing list and Square credentials. Without the three email variables the Contact form can't send and shows an error.
+**Environment variables.** Set them in the Vercel project settings, not in the repo. Today: `RESEND_API_KEY`, `CONTACT_FROM_EMAIL` and `CONTACT_TO_EMAIL` (see [Sending email](#sending-email-contact-form)), and `MAILCHIMP_API_KEY` and `MAILCHIMP_AUDIENCE_ID` (see [Mailing list signup](#mailing-list-signup-footer-form)). Later: Square credentials. Without them the forms can't send and show an error.
 
 **Domains and DNS.** Domain and email setup are not stored in this repo. Before changing DNS records, note the existing email-related records (MX, SPF, DKIM) so email keeps working, and don't remove the sending subdomain's records (see [Sending email](#sending-email-contact-form)).
 
@@ -473,15 +496,15 @@ Edit `orderUrl` in `app/config/site.ts`. It currently holds a placeholder that m
 
 **Known limitations (Phase 1)**
 
-- The Contact form sends email, but the **footer mailing list signup is still a stub**: validated, then discarded (launch blocker).
+- Both forms depend on environment variables (Resend, Mailchimp) that must be set in Vercel before launch; until then they show an error instead of working.
 - The footer signup requires JavaScript, as does the mobile menu. Without JavaScript the Contact form, links and the Order online button still work.
 - All business content is placeholder, and the "Order online" link points to a placeholder that must be confirmed.
 - Styling is basic; the branding pass is still to come (colors, fonts, logo, favicon, component styles, final footer and navbar polish).
-- Spam protection is only a honeypot so far; rate limiting and mailing list double opt-in are still to do.
+- Spam protection is a honeypot plus Mailchimp's double opt-in; a rate limit (Vercel firewall) is still to do.
 
 **Likely next steps**
 
-1. Connect the footer signup to the mailing list provider (Mailchimp), add rate limiting and double opt-in, and make sure the existing subscribers are in the list.
+1. Set the environment variables in Vercel and test both forms on a preview deployment, add rate limiting, and make sure the existing subscribers are in the Mailchimp audience.
 2. Replace placeholder content in `app/config/site.ts`.
 3. Branding pass in `app/theme.ts`.
 4. Deploy to a Vercel preview and test the forms end to end.

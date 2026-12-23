@@ -1,8 +1,9 @@
 import { data } from "react-router";
 
 import { isHoneypotTripped } from "~/lib/honeypot";
+import { addSubscriber } from "~/lib/mailchimp.server";
 import { subscribeSchema } from "~/lib/schemas.server";
-import { validateForm } from "~/lib/validation.server";
+import { validateForm, type FormErrors } from "~/lib/validation.server";
 import type { Route } from "./+types/subscribe";
 
 /**
@@ -22,13 +23,26 @@ export async function action({ request }: Route.ActionArgs) {
 
   if (!result.success) {
     const { errors, values } = result;
-    return data({ ok: false as const, errors, values }, { status: 400 });
+    return data(
+      { ok: false as const, failed: false, errors, values },
+      { status: 400 },
+    );
   }
 
-  // TODO: add the address to the mailing list once a provider is chosen.
-  // Until then submissions are validated and discarded. Do not log the
-  // submitted email address (personal information).
-  console.log("[subscribe] signup received (storage not implemented yet)");
+  // Never log the submitted email address (personal information).
+  const added = await addSubscriber(result.data.email);
+  if (!added.ok) {
+    // Don't claim success when the address was not stored.
+    return data(
+      {
+        ok: false as const,
+        failed: true,
+        errors: {} as FormErrors,
+        values: result.data as Record<string, string>,
+      },
+      { status: 500 },
+    );
+  }
 
   return { ok: true as const };
 }
