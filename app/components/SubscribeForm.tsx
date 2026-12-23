@@ -11,6 +11,7 @@ import {
 import { useEffect, useRef } from "react";
 import { useFetcher } from "react-router";
 
+import { Honeypot } from "~/components/Honeypot";
 import { site } from "~/config/site";
 import type { action } from "~/routes/subscribe";
 
@@ -40,6 +41,7 @@ export function SubscribeForm() {
         {site.subscribe.heading}
       </Heading>
       <fetcher.Form method="post" action="/subscribe" ref={formRef} noValidate>
+        <Honeypot />
         <Field.Root required invalid={!!error} maxW={{ md: "lg" }}>
           <VisuallyHidden asChild>
             <Field.Label>Email address</Field.Label>

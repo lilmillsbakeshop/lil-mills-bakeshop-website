@@ -80,12 +80,14 @@ app/
   components/
     layout/                  SiteShell, Navbar (with mobile menu), Footer
     SubscribeForm.tsx        The mailing list form shown in the footer
+    Honeypot.tsx             Hidden spam-trap field used inside both forms
     OrderButton.tsx          The "Order online" button, used in several places
     ui/provider.tsx          Hooks the Chakra theme into the app
   config/site.ts             ALL business text/links (name, hours, address, ...)
   lib/
     schemas.server.ts        Zod schemas: the rules each form must follow
     email.server.ts          sendContactEmail(): sends the Contact message through Resend
+    honeypot.ts              The spam-trap field name and the check used by the actions
     validation.server.ts     validateForm(): runs a schema against submitted form data
   theme.ts                   Chakra theme: fonts, colors, design tokens
 react-router.config.ts       Rendering settings (which pages are prerendered, Vercel preset)
@@ -269,7 +271,17 @@ Use a **fetcher + resource route** when a form lives somewhere that isn't "its o
 
 - **An `action` is a public endpoint.** Anyone, including bots, can send it any data without using your form. Validate everything on the server. Never trust a price, an ID or a hidden field from the browser.
 - **Don't log personal data.** Log which step failed (for example the name of a missing setting), never the name, email or message someone submitted.
-- **Spam protection isn't added yet** (for example a honeypot field or a challenge like Cloudflare Turnstile). Add it before launch: anyone can post to the action directly, and each accepted submission sends an email.
+- **Spam protection is partial.** Both forms have a **honeypot** (see below), which stops simple bots. Still to add before launch: a rate limit on `/contact` and `/subscribe` (Vercel firewall), and double opt-in on the mailing list. A challenge such as Cloudflare Turnstile can be added later if spam gets through; it needs JavaScript, so the Contact form would stop working without it.
+
+### Honeypot (spam trap)
+
+Both forms include a hidden extra field (`<Honeypot />` in [`app/components/Honeypot.tsx`](app/components/Honeypot.tsx)). Real visitors never see or fill it in; simple bots fill in every field. If the server finds a value in it (`isHoneypotTripped()` in [`app/lib/honeypot.ts`](app/lib/honeypot.ts)), the action returns the normal success response without sending or storing anything, so the bot learns nothing.
+
+Things to preserve when changing forms:
+
+- Put `<Honeypot />` inside every new public form, and call `isHoneypotTripped(formData)` first in its action.
+- The field is moved off-screen, **not** `display: none` (some bots skip those), and it is hidden from assistive technology (`aria-hidden`), skipped by the Tab key (`tabIndex={-1}`) and excluded from autofill (`autoComplete="off"`). Check with axe and the keyboard after touching it.
+- The field name (`extraInfo`) is deliberately not one browsers autofill (like `website` or `url`), so a real visitor can't trip it by accident.
 
 ### Sending email (Contact form)
 
@@ -465,11 +477,11 @@ Edit `orderUrl` in `app/config/site.ts`. It currently holds a placeholder that m
 - The footer signup requires JavaScript, as does the mobile menu. Without JavaScript the Contact form, links and the Order online button still work.
 - All business content is placeholder, and the "Order online" link points to a placeholder that must be confirmed.
 - Styling is basic; the branding pass is still to come (colors, fonts, logo, favicon, component styles, final footer and navbar polish).
-- Spam protection on the forms is not added yet.
+- Spam protection is only a honeypot so far; rate limiting and mailing list double opt-in are still to do.
 
 **Likely next steps**
 
-1. Connect the footer signup to the mailing list provider (Mailchimp), add spam protection to both forms, and make sure the existing subscribers are in the list.
+1. Connect the footer signup to the mailing list provider (Mailchimp), add rate limiting and double opt-in, and make sure the existing subscribers are in the list.
 2. Replace placeholder content in `app/config/site.ts`.
 3. Branding pass in `app/theme.ts`.
 4. Deploy to a Vercel preview and test the forms end to end.
