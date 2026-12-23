@@ -14,6 +14,7 @@ import { useEffect, useRef } from "react";
 import { data, Form, useNavigation } from "react-router";
 
 import { site } from "~/config/site";
+import { sendContactEmail } from "~/lib/email.server";
 import { contactSchema } from "~/lib/schemas.server";
 import { validateForm, type FormErrors } from "~/lib/validation.server";
 import type { Route } from "./+types/contact";
@@ -28,13 +29,26 @@ export async function action({ request }: Route.ActionArgs) {
 
   if (!result.success) {
     const { errors, values } = result;
-    return data({ ok: false as const, errors, values }, { status: 400 });
+    return data(
+      { ok: false as const, sendFailed: false, errors, values },
+      { status: 400 },
+    );
   }
 
-  // TODO: send the message to the owner by email once an email service is
-  // chosen. Until then submissions are validated and discarded. Do not log
-  // the submitted values (personal information).
-  console.log("[contact] submission received (sending not implemented yet)");
+  // Never log the submitted values (personal information).
+  const sent = await sendContactEmail(result.data);
+  if (!sent.ok) {
+    // Do not claim success when nothing was sent. Keep what the visitor typed.
+    return data(
+      {
+        ok: false as const,
+        sendFailed: true,
+        errors: {} as FormErrors,
+        values: result.data as Record<string, string>,
+      },
+      { status: 500 },
+    );
+  }
 
   return { ok: true as const };
 }
@@ -82,6 +96,20 @@ export default function Contact({ actionData }: Route.ComponentProps) {
             </Text>
           )}
         </Box>
+        {actionData?.ok === false && actionData.sendFailed && (
+          <Box
+            role="alert"
+            borderWidth="1px"
+            borderColor="border.error"
+            bg="bg.error"
+            p="3"
+          >
+            <Text>
+              Sorry, we couldn't send your message. Please try again in a
+              moment, or email us at {site.email}.
+            </Text>
+          </Box>
+        )}
         {hasErrors && (
           <Box
             role="alert"
