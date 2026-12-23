@@ -31,7 +31,7 @@ The site is being built in phases.
 
 Two things are intentionally unfinished, and you should know about them before launch:
 
-- **The forms don't send anything yet.** The Contact form and the mailing list signup validate what people type and then discard it (see [Forms and server actions](#forms-and-server-actions)). An email service and a mailing list provider still need to be chosen and wired in. **Do not launch the site publicly until that is done or the forms are hidden**, because the forms currently tell visitors "Your message has been sent" when it hasn't.
+- **The mailing list signup doesn't store anything yet.** The Contact form sends real email (see [Sending email](#sending-email-contact-form)), but the footer signup still validates what people type and then discards it, while telling visitors they're subscribed. It will be connected to the mailing list provider (Mailchimp). **Do not launch the site publicly until that is done or the signup is hidden.**
 - **Styling is basic.** Colors, fonts and component styles are neutral placeholders. A branding pass will replace them (see [Layout, theme and content](#layout-theme-and-content)).
 
 ## Tech stack
@@ -65,7 +65,7 @@ Things worth knowing:
 - **`npm run build` does not check types.** Run `npm run typecheck` before you commit. (It also regenerates the route types, see [Types for routes](#types-for-routes).)
 - The first time you open the dev server, the browser console may show a few "Outdated Optimize Dep" errors while Vite prepares its cache. They go away on reload.
 - There is no "preview the production build locally" script, because production uses Vercel's server setup. To test the real thing, use a Vercel preview deployment. (The prerendered pages in `build/client/` are plain HTML and can be served by any static server, but forms won't work there.)
-- You don't need any environment variables or secrets to run the site today.
+- You only need environment variables to test **sending email** locally (see [Sending email](#sending-email-contact-form)). Without them everything else works, and submitting the Contact form shows a friendly "couldn't send" message.
 
 ## Project structure
 
@@ -75,21 +75,25 @@ app/
   routes.ts                  The list of URLs and which file handles each one
   routes/                    One file per page (or per server-only endpoint)
     home.tsx                 /
-    contact.tsx              /contact  (page + form + server action)
+    contact.tsx              /contact  (page + form + server action that sends the email)
     subscribe.ts             /subscribe  (server-only: receives the footer signup form)
   components/
     layout/                  SiteShell, Navbar (with mobile menu), Footer
     SubscribeForm.tsx        The mailing list form shown in the footer
+    Honeypot.tsx             Hidden spam-trap field used inside both forms
     OrderButton.tsx          The "Order online" button, used in several places
     ui/provider.tsx          Hooks the Chakra theme into the app
   config/site.ts             ALL business text/links (name, hours, address, ...)
   lib/
     schemas.server.ts        Zod schemas: the rules each form must follow
+    email.server.ts          sendContactEmail(): sends the Contact message through Resend
+    honeypot.ts              The spam-trap field name and the check used by the actions
     validation.server.ts     validateForm(): runs a schema against submitted form data
   theme.ts                   Chakra theme: fonts, colors, design tokens
 react-router.config.ts       Rendering settings (which pages are prerendered, Vercel preset)
 vite.config.ts               Vite config (React Router plugin, plus the ~/ shortcut for app/)
 .nvmrc                       Node version
+.env.example                 Names of the environment variables (never real values)
 ```
 
 `.react-router/` (generated types) and `build/` (build output) are created automatically and are not committed.
@@ -204,7 +208,8 @@ This is the most important concept for anyone adding features. React Router hand
 3. The action:
       reads request.formData()
       validates it with a Zod schema           (never trust the browser)
-      returns { ok: false, errors, values } (status 400)  OR  { ok: true }
+      sends the email (see "Sending email" below)
+      returns { ok: false, ... } (400 for invalid input, 500 if sending failed)  OR  { ok: true }
 4. React Router hands the result to your component as `actionData`
 5. The component re-renders: shows errors, or a success message
 6. (Any loaders on the page are re-run too, so page data stays fresh)
@@ -217,9 +222,14 @@ export async function action({ request }: Route.ActionArgs) {
   const result = validateForm(contactSchema, await request.formData());
 
   if (!result.success) {
-    return data({ ok: false as const, errors: result.errors, values: result.values }, { status: 400 });
+    return data({ ok: false as const, sendFailed: false, errors: result.errors, values: result.values }, { status: 400 });
   }
-  // TODO: send the email here
+
+  const sent = await sendContactEmail(result.data);  // app/lib/email.server.ts
+  if (!sent.ok) {
+    // Don't claim success when nothing was sent; keep what the visitor typed.
+    return data({ ok: false as const, sendFailed: true, errors: {}, values: result.data }, { status: 500 });
+  }
   return { ok: true as const };
 }
 ```
@@ -260,12 +270,48 @@ Use a **fetcher + resource route** when a form lives somewhere that isn't "its o
 ### Security notes
 
 - **An `action` is a public endpoint.** Anyone, including bots, can send it any data without using your form. Validate everything on the server. Never trust a price, an ID or a hidden field from the browser.
-- **Don't log personal data.** The stub actions log only that a submission arrived, never the name, email or message.
-- **Spam protection isn't added yet** (for example a honeypot field or a challenge like Cloudflare Turnstile). Add it when wiring up real sending.
+- **Don't log personal data.** Log which step failed (for example the name of a missing setting), never the name, email or message someone submitted.
+- **Spam protection is partial.** Both forms have a **honeypot** (see below), which stops simple bots. Still to add before launch: a rate limit on `/contact` and `/subscribe` (Vercel firewall), and double opt-in on the mailing list. A challenge such as Cloudflare Turnstile can be added later if spam gets through; it needs JavaScript, so the Contact form would stop working without it.
 
-### Current status: stubs
+### Honeypot (spam trap)
 
-After validation passes, both actions do nothing (`TODO` comments mark the spot). To make them real you will add an email service (Contact) and a mailing list provider (subscribe). Keep API keys in Vercel environment variables.
+Both forms include a hidden extra field (`<Honeypot />` in [`app/components/Honeypot.tsx`](app/components/Honeypot.tsx)). Real visitors never see or fill it in; simple bots fill in every field. If the server finds a value in it (`isHoneypotTripped()` in [`app/lib/honeypot.ts`](app/lib/honeypot.ts)), the action returns the normal success response without sending or storing anything, so the bot learns nothing.
+
+Things to preserve when changing forms:
+
+- Put `<Honeypot />` inside every new public form, and call `isHoneypotTripped(formData)` first in its action.
+- The field is moved off-screen, **not** `display: none` (some bots skip those), and it is hidden from assistive technology (`aria-hidden`), skipped by the Tab key (`tabIndex={-1}`) and excluded from autofill (`autoComplete="off"`). Check with axe and the keyboard after touching it.
+- The field name (`extraInfo`) is deliberately not one browsers autofill (like `website` or `url`), so a real visitor can't trip it by accident.
+
+### Sending email (Contact form)
+
+After validation passes, the action calls `sendContactEmail()` in [`app/lib/email.server.ts`](app/lib/email.server.ts), which sends the message with [Resend](https://resend.com) (a service for emails sent by apps, as opposed to newsletters).
+
+What the email looks like:
+
+- **From** an address on our own verified sending subdomain (`contact@send.<our domain>`), shown as "Lil' Mill's Bakeshop website".
+- **To** the bakery's inbox.
+- **Reply-To** is the visitor's address, so pressing "Reply" answers the visitor. The visitor is never used as the sender: mail claiming to come from someone else's address fails SPF/DKIM/DMARC checks and lands in spam.
+- **Subject** starts with `[Website contact]`, which makes the messages easy to filter.
+- **Plain text only.** Nothing the visitor typed is ever treated as HTML. Line breaks are removed from the name before it is used in the subject, so visitors can't inject extra email headers.
+
+If sending fails (missing settings, Resend down, bad key), the action returns a 500 with `sendFailed: true`, and the page shows "Sorry, we couldn't send your message…" while keeping what the visitor typed. It never shows the success message unless the email was accepted.
+
+**Environment variables.** Names are listed in [`.env.example`](.env.example); values are never committed.
+
+| Variable | What it is |
+|---|---|
+| `RESEND_API_KEY` | A Resend API key with sending access only |
+| `CONTACT_FROM_EMAIL` | The sender, on the verified sending domain |
+| `CONTACT_TO_EMAIL` | Where messages are delivered |
+
+**To test locally:** copy `.env.example` to `.env` (it is gitignored), fill in the key, and set `CONTACT_TO_EMAIL` to **your own address** so test messages never reach the owner. Restart `npm run dev`, then submit the form at `/contact`. To test the failure path, leave the variables out.
+
+**In production:** add the same three variables in Vercel (Project Settings, then Environment Variables). Use your own address for `CONTACT_TO_EMAIL` in the Preview environment and the bakery's inbox in Production.
+
+**DNS.** The sending subdomain's DNS records (added in the domain registrar, as Resend instructs) must stay in place or email will stop sending or land in spam. They live on the `send.` subdomain only and don't touch the main domain's mail.
+
+**Mailing list vs. this.** This is for one-off messages to the bakery. Newsletters go through a separate mailing list service (Mailchimp), which handles lists and unsubscribe links. The footer signup will be connected to it.
 
 ## Validation with Zod
 
@@ -378,7 +424,7 @@ Edit [`app/config/site.ts`](app/config/site.ts). Nothing else.
 ### Add a field to the Contact form
 1. Add the field to `contactSchema` in `schemas.server.ts`.
 2. Add a `<Field.Root>` and `<Input name="newField">` in `routes/contact.tsx` (copy an existing one, including `invalid={!!errors.newField}` and `<Field.ErrorText>`).
-3. When email sending exists, include the field in the message.
+3. Include the field in the message text in `sendContactEmail()` (`app/lib/email.server.ts`), and add it to `ContactMessage`.
 
 ### Add a new form
 1. Add a schema to `schemas.server.ts`.
@@ -411,9 +457,9 @@ Edit `orderUrl` in `app/config/site.ts`. It currently holds a placeholder that m
 
 **Hosting.** The site is built for [Vercel](https://vercel.com). Once the Vercel project is connected to the GitHub repository, pushing triggers a build: branches get their own **preview deployments** (a temporary URL you can test and share), and the production branch deploys to the live site. The build runs `npm run build`, and the `@vercel/react-router` preset turns the server code into Vercel Functions and serves the prerendered pages as static files. The preset is configured in `react-router.config.ts`; you shouldn't need a `vercel.json`.
 
-**Environment variables.** None are needed today. When you add them (email keys, Square tokens), set them in the Vercel project settings, not in the repo.
+**Environment variables.** Set them in the Vercel project settings, not in the repo. Today: `RESEND_API_KEY`, `CONTACT_FROM_EMAIL` and `CONTACT_TO_EMAIL` (see [Sending email](#sending-email-contact-form)). Later: the mailing list and Square credentials. Without the three email variables the Contact form can't send and shows an error.
 
-**Domains and DNS.** Domain and email setup are not stored in this repo. Before changing DNS records, note the existing email-related records (MX, SPF, DKIM) so email keeps working.
+**Domains and DNS.** Domain and email setup are not stored in this repo. Before changing DNS records, note the existing email-related records (MX, SPF, DKIM) so email keeps working, and don't remove the sending subdomain's records (see [Sending email](#sending-email-contact-form)).
 
 **Routine upkeep**
 
@@ -427,15 +473,15 @@ Edit `orderUrl` in `app/config/site.ts`. It currently holds a placeholder that m
 
 **Known limitations (Phase 1)**
 
-- Forms are **stubs**: validated, then discarded. Real email sending and mailing list storage are not built (launch blocker).
+- The Contact form sends email, but the **footer mailing list signup is still a stub**: validated, then discarded (launch blocker).
 - The footer signup requires JavaScript, as does the mobile menu. Without JavaScript the Contact form, links and the Order online button still work.
 - All business content is placeholder, and the "Order online" link points to a placeholder that must be confirmed.
 - Styling is basic; the branding pass is still to come (colors, fonts, logo, favicon, component styles, final footer and navbar polish).
-- Spam protection on the forms is not added yet.
+- Spam protection is only a honeypot so far; rate limiting and mailing list double opt-in are still to do.
 
 **Likely next steps**
 
-1. Choose and wire an email service (Contact) and a mailing list provider (signup), add spam protection, migrate the existing subscriber list.
+1. Connect the footer signup to the mailing list provider (Mailchimp), add rate limiting and double opt-in, and make sure the existing subscribers are in the list.
 2. Replace placeholder content in `app/config/site.ts`.
 3. Branding pass in `app/theme.ts`.
 4. Deploy to a Vercel preview and test the forms end to end.

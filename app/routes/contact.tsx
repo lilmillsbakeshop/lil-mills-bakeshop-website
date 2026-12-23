@@ -14,6 +14,9 @@ import { useEffect, useRef } from "react";
 import { data, Form, useNavigation } from "react-router";
 
 import { site } from "~/config/site";
+import { Honeypot } from "~/components/Honeypot";
+import { sendContactEmail } from "~/lib/email.server";
+import { isHoneypotTripped } from "~/lib/honeypot";
 import { contactSchema } from "~/lib/schemas.server";
 import { validateForm, type FormErrors } from "~/lib/validation.server";
 import type { Route } from "./+types/contact";
@@ -24,17 +27,39 @@ export const meta: Route.MetaFunction = () => [
 ];
 
 export async function action({ request }: Route.ActionArgs) {
-  const result = validateForm(contactSchema, await request.formData());
+  const formData = await request.formData();
+
+  // Spam trap: a bot filled in the hidden field. Pretend it worked so the bot
+  // learns nothing, but send nothing.
+  if (isHoneypotTripped(formData)) {
+    console.log("[contact] honeypot tripped, submission ignored");
+    return { ok: true as const };
+  }
+
+  const result = validateForm(contactSchema, formData);
 
   if (!result.success) {
     const { errors, values } = result;
-    return data({ ok: false as const, errors, values }, { status: 400 });
+    return data(
+      { ok: false as const, sendFailed: false, errors, values },
+      { status: 400 },
+    );
   }
 
-  // TODO: send the message to the owner by email once an email service is
-  // chosen. Until then submissions are validated and discarded. Do not log
-  // the submitted values (personal information).
-  console.log("[contact] submission received (sending not implemented yet)");
+  // Never log the submitted values (personal information).
+  const sent = await sendContactEmail(result.data);
+  if (!sent.ok) {
+    // Do not claim success when nothing was sent. Keep what the visitor typed.
+    return data(
+      {
+        ok: false as const,
+        sendFailed: true,
+        errors: {} as FormErrors,
+        values: result.data as Record<string, string>,
+      },
+      { status: 500 },
+    );
+  }
 
   return { ok: true as const };
 }
@@ -82,6 +107,20 @@ export default function Contact({ actionData }: Route.ComponentProps) {
             </Text>
           )}
         </Box>
+        {actionData?.ok === false && actionData.sendFailed && (
+          <Box
+            role="alert"
+            borderWidth="1px"
+            borderColor="border.error"
+            bg="bg.error"
+            p="3"
+          >
+            <Text>
+              Sorry, we couldn't send your message. Please try again in a
+              moment, or email us at {site.email}.
+            </Text>
+          </Box>
+        )}
         {hasErrors && (
           <Box
             role="alert"
@@ -97,6 +136,7 @@ export default function Contact({ actionData }: Route.ComponentProps) {
         {/* noValidate: skip the browser's own popups so visitors always see
             our messages (validated on the server, see contactSchema). */}
         <Form method="post" ref={formRef} noValidate>
+          <Honeypot />
           <Stack gap="5">
             <SimpleGrid columns={{ base: 1, md: 2 }} gap="5">
               <Field.Root required invalid={!!errors.firstName}>
