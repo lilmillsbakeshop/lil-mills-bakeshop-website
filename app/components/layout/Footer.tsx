@@ -8,11 +8,16 @@ import {
   Stack,
   Text,
 } from "@chakra-ui/react";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
+import { FaFacebook, FaInstagram } from "react-icons/fa6";
 import { NavLink } from "react-router";
 
-import { SubscribeForm } from "~/components/SubscribeForm";
 import { site } from "~/config/site";
+
+const socialIcons = {
+  Instagram: FaInstagram,
+  Facebook: FaFacebook,
+} as const;
 
 function Section({
   title,
@@ -36,16 +41,41 @@ export function Footer() {
     <Box as="footer" bg="bg.footer" borderTopWidth="1px">
       <Container maxW="5xl" py={{ base: "8", md: "10" }}>
         <Stack gap={{ base: "8", md: "10" }}>
-          <SubscribeForm />
-
           <SimpleGrid columns={{ base: 1, md: 3 }} gap="8">
-            <Section title="Hours">
-              {site.hours.map((line) => (
-                <Text key={line}>{line}</Text>
-              ))}
+            <Section title="Bakeshop Hours">
+              <Box as="dl" display="grid" gridTemplateColumns="auto 1fr" columnGap="4" rowGap="1">
+                {site.hours.map(({ day, hours }) => (
+                  <Fragment key={day}>
+                    <Box as="dt">{day}</Box>
+                    <Box as="dd" m="0">
+                      {hours}
+                    </Box>
+                  </Fragment>
+                ))}
+              </Box>
             </Section>
 
-            <Section title="Find us">
+            <Section title="Visit Us">
+              <Flex>
+                {site.social.map((item) => {
+                  const Icon = socialIcons[item.label];
+                  return (
+                    <Link
+                      key={item.label}
+                      href={item.href}
+                      aria-label={item.label}
+                      display="inline-flex"
+                      alignItems="center"
+                      justifyContent="flex-start"
+                      minW="11"
+                      minH="11"
+                      fontSize="2xl"
+                    >
+                      <Icon aria-hidden="true" />
+                    </Link>
+                  );
+                })}
+              </Flex>
               <Text>
                 {site.address.lines.map((line, i) => (
                   <span key={line}>
@@ -83,23 +113,9 @@ export function Footer() {
             </Section>
           </SimpleGrid>
 
-          <Flex
-            justify="space-between"
-            wrap="wrap"
-            gap="3"
-            fontSize="sm"
-            borderTopWidth="1px"
-            pt="5"
-          >
-            <Flex gap="4" wrap="wrap">
-              {site.social.map((item) => (
-                <Link key={item.label} href={item.href} variant="underline">
-                  {item.label}
-                </Link>
-              ))}
-            </Flex>
-            <Text>© {site.name}</Text>
-          </Flex>
+          <Text fontSize="sm" borderTopWidth="1px" pt="5">
+            © {site.name}
+          </Text>
         </Stack>
       </Container>
     </Box>

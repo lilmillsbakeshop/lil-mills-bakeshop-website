@@ -22,6 +22,7 @@ const config = defineConfig({
       colors: {
         bg: {
           hero: { value: "{colors.gray.200}" },
+          subscribe: { value: "{colors.gray.50}" },
           footer: { value: "{colors.gray.100}" },
         },
         fg: {
