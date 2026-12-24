@@ -6,7 +6,7 @@
  */
 export const site = {
   name: "Lil Mills Bakeshop",
-message: "[Welcome Message Placeholder]",
+  message: "[Welcome Message Placeholder]",
   contactIntro:
     "Have a question or feedback? Feel free to reach out to us, and we'll be delighted to assist you.",
 
