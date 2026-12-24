@@ -272,7 +272,7 @@ Use a **fetcher + resource route** when a form lives somewhere that isn't "its o
 
 - **An `action` is a public endpoint.** Anyone, including bots, can send it any data without using your form. Validate everything on the server. Never trust a price, an ID or a hidden field from the browser.
 - **Don't log personal data.** Log which step failed (for example the name of a missing setting), never the name, email or message someone submitted.
-- **Spam protection is partial.** Both forms have a **honeypot** (see below), which stops simple bots. Still to add before launch: a rate limit on `/contact` and `/subscribe` (Vercel firewall). A challenge such as Cloudflare Turnstile can be added later if spam gets through; it needs JavaScript, so the Contact form would stop working without it.
+- **Spam protection is partial.** Both forms have a **honeypot** (see below), which stops simple bots. Mailchimp's double opt-in also protects the signup. Still to add before launch: a rate limit on `/contact` and `/subscribe` (Vercel firewall). A challenge such as Cloudflare Turnstile can be added later if spam gets through; it needs JavaScript, so the Contact form would stop working without it.
 
 ### Honeypot (spam trap)
 
@@ -320,7 +320,7 @@ The footer form posts (with a fetcher) to the `/subscribe` resource route, whose
 
 How a signup is stored:
 
-- The address is **added or updated** with `status_if_new: "subscribed"`. A **new** address is subscribed immediately (**single opt-in**, no confirmation email), matching the old Wild Rose signup. Because anyone can type any address, bots could sign up other people, so the honeypot and (still to do) a rate limit are the protection. To require email confirmation instead, change it to `"pending"` (double opt-in) and update the success message in `SubscribeForm.tsx` to tell people to check their email.
+- The address is **added or updated** with `status_if_new: "pending"`. For a **new** address, Mailchimp emails a confirmation link and only subscribes the person after they click it (**double opt-in**). This stops bots from signing up other people's addresses. That is why the success message says to check your email.
 - For an address that is **already on the audience** we send no `status`, so nothing changes. Someone who unsubscribed is never silently resubscribed, and the form never reveals whether an address was already on the list.
 - If Mailchimp is unreachable, rejects the request, or the settings are missing, the action returns a 500 with `failed: true` and the footer shows "Sorry, we couldn't sign you up right now". It never shows the success message unless Mailchimp accepted the address.
 - Logs contain only the HTTP status and Mailchimp's short error title, never the email address.
@@ -332,7 +332,9 @@ How a signup is stored:
 | `MAILCHIMP_API_KEY` | A Mailchimp API key. It ends in a **server prefix** (for example `-us6`) that decides which Mailchimp host the code calls |
 | `MAILCHIMP_AUDIENCE_ID` | The ID of the audience (list) that signups are added to |
 
-**To test locally:** add both to your `.env`, restart `npm run dev`, and sign up with an address you control. The address is subscribed immediately (no confirmation email). A test address stays in the real audience, so archive or delete it afterwards in Mailchimp. To test the failure path, leave the variables out.
+**To test locally:** add both to your `.env`, restart `npm run dev`, and sign up with an address you control. Then open the confirmation email and click it. A test address stays in the real audience, so archive or delete it afterwards in Mailchimp. To test the failure path, leave the variables out.
+
+**The confirmation email** (its sender name, text and branding) is set in Mailchimp, in the audience's signup form settings, not in this repo.
 
 ## Validation with Zod
 
@@ -498,7 +500,7 @@ Edit `orderUrl` in `app/config/site.ts`. It currently holds a placeholder that m
 - The footer signup requires JavaScript, as does the mobile menu. Without JavaScript the Contact form, links and the Order online button still work.
 - All business content is placeholder, and the "Order online" link points to a placeholder that must be confirmed.
 - Styling is basic; the branding pass is still to come (colors, fonts, logo, favicon, component styles, final footer and navbar polish).
-- Spam protection is a honeypot only (Mailchimp signup is single opt-in); a rate limit (Vercel firewall) is still to do.
+- Spam protection is a honeypot plus Mailchimp's double opt-in; a rate limit (Vercel firewall) is still to do.
 
 **Likely next steps**
 
