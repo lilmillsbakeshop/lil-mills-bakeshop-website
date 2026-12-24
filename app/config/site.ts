@@ -5,7 +5,7 @@
  * they are ready; components read from this file and contain no business text.
  */
 export const site = {
-  name: "Lil' Mill's Bakeshop",
+  name: "Lil Mills Bakeshop",
   message: "[Coming soon / new ownership message]",
   contactIntro: "[Short intro: have a question or feedback? Reach out.]",
 
@@ -15,16 +15,25 @@ export const site = {
     note: "[Short consent / privacy note]",
   },
 
-  hours: ["[Days and hours]"],
+  // One entry per day (or range of days), in display order.
+  hours: [
+    { day: "Monday", hours: "Closed" },
+    { day: "Tuesday", hours: "Closed" },
+    { day: "Wednesday", hours: "8am - 3pm" },
+    { day: "Thursday", hours: "8am - 3pm" },
+    { day: "Friday", hours: "8am - 3pm" },
+    { day: "Saturday", hours: "8am - 3pm" },
+    { day: "Sunday", hours: "8am - 3pm" },
+  ],
 
   address: {
-    lines: ["[Street address]", "[City, State ZIP]"],
+    lines: ["119 E Boulder St", "Colorado Springs, CO 80903"],
     // Link to a map (e.g. Google Maps) once the real address is known.
-    mapUrl: "https://maps.google.com",
+    mapUrl: "https://maps.app.goo.gl/XtA4yt56C3C8XqXv9",
   },
 
-  phone: { display: "(555) 555-5555", tel: "+15555555555" },
-  email: "hello@example.com",
+  phone: { display: "(719) 357-2925", tel: "+17193572925" },
+  email: "info@lilmillsbakeshop.com",
 
   social: [
     { label: "Instagram", href: "https://www.instagram.com" },
