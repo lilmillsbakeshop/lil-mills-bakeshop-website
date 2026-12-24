@@ -17,7 +17,7 @@ import type { action } from "~/routes/subscribe";
 
 /**
  * Mailing list signup. Submits in the background (fetcher) to the /subscribe
- * route, so it can live in the footer of every page. Requires JavaScript.
+ * route, so it can sit in any band on any page. Requires JavaScript.
  */
 export function SubscribeForm() {
   const fetcher = useFetcher<typeof action>();
@@ -36,13 +36,16 @@ export function SubscribeForm() {
   }, [result]);
 
   return (
-    <Box>
-      <Heading as="h2" size="md" mb="3">
+    <Box textAlign="center">
+      <Heading as="h2" id="subscribe-heading" size="2xl" mb="4">
         {site.subscribe.heading}
       </Heading>
+      <Text mb="5" fontSize={{ base: "md", md: "lg" }}>
+        {site.subscribe.intro}
+      </Text>
       <fetcher.Form method="post" action="/subscribe" ref={formRef} noValidate>
         <Honeypot />
-        <Field.Root required invalid={!!error} maxW={{ md: "lg" }}>
+        <Field.Root required invalid={!!error} maxW={{ md: "lg" }} mx="auto">
           <VisuallyHidden asChild>
             <Field.Label>Email address</Field.Label>
           </VisuallyHidden>
@@ -74,9 +77,11 @@ export function SubscribeForm() {
           <Field.ErrorText>{error}</Field.ErrorText>
         </Field.Root>
       </fetcher.Form>
-      <Text fontSize="sm" mt="2">
-        {site.subscribe.note}
-      </Text>
+      {site.subscribe.fineprint && (
+        <Text fontSize="sm" mt="3">
+          {site.subscribe.fineprint}
+        </Text>
+      )}
       {/* Always rendered so screen readers announce changes to it. */}
       <Box role="status" mt="2">
         {result?.ok && (

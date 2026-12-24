@@ -6,13 +6,17 @@
  */
 export const site = {
   name: "Lil Mills Bakeshop",
-  message: "[Coming soon / new ownership message]",
-  contactIntro: "[Short intro: have a question or feedback? Reach out.]",
+message: "[Welcome Message Placeholder]",
+  contactIntro:
+    "Have a question or feedback? Feel free to reach out to us, and we'll be delighted to assist you.",
 
   subscribe: {
-    heading: "[Subscribe to get exclusive updates]",
-    button: "[Join our mailing list]",
-    note: "[Short consent / privacy note]",
+    heading: "Join Our Mailing List",
+    intro:
+      "Stay in the loop! Be the first to know about new flavors, events, and bakeshop news!",
+    button: "Join",
+    // Optional small print under the form (e.g. "Unsubscribe anytime."). Nothing renders while this is null.
+    fineprint: null as string | null,
   },
 
   // One entry per day (or range of days), in display order.
