@@ -81,8 +81,7 @@ export function SubscribeForm() {
       <Box role="status" mt="2">
         {result?.ok && (
           <Text fontWeight="medium">
-            Thanks! Check your email and click the link to confirm your
-            subscription.
+            Thanks for subscribing!
           </Text>
         )}
       </Box>
