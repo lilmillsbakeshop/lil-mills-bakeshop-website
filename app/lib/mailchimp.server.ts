@@ -10,10 +10,10 @@ import { createHash } from "node:crypto";
  *   MAILCHIMP_AUDIENCE_ID  The audience (list) that signups are added to.
  *
  * How a signup is stored:
- * - We "add or update" the member with `status_if_new: "pending"`. For a NEW
- *   address, Mailchimp emails a confirmation link (double opt-in) and only
- *   subscribes them after they click it. This stops bots from signing up
- *   other people's addresses.
+ * - We "add or update" the member with `status_if_new: "subscribed"`. A NEW
+ *   address is subscribed right away (single opt-in, no confirmation email),
+ *   matching how the old Wild Rose site's signup behaved. To require
+ *   confirmation instead, use `"pending"` (double opt-in).
  * - For an address that is ALREADY on the audience we change nothing (we send
  *   no `status`). So someone who unsubscribed is never silently resubscribed,
  *   and we never reveal to a visitor whether an address was already on the list.
@@ -47,7 +47,7 @@ export async function addSubscriber(email: string): Promise<SubscribeResult> {
       },
       body: JSON.stringify({
         email_address: normalized,
-        status_if_new: "pending",
+        status_if_new: "subscribed",
       }),
       signal: AbortSignal.timeout(8000),
     });
