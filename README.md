@@ -147,7 +147,7 @@ Each file in `app/routes/` is a **route module**. React Router looks for specifi
 | `meta` | server and browser | The page title and description (`<title>`, `<meta>`) |
 | `loader` | **server only** | Fetch data before the page renders (not used yet; Phase 2) |
 | `action` | **server only** | Handle a form submission (`POST`) |
-| `ErrorBoundary` | server and browser | What to show if something throws (ours is in `root.tsx`) |
+| `ErrorBoundary` | server and browser | What to show if something throws (ours is in `root.tsx`; see [Error pages](#error-pages-errorboundary)) |
 
 A route with an `action` (or `loader`) but **no default component** is a **resource route**: just an endpoint with no page. `/subscribe` is one.
 
@@ -273,7 +273,41 @@ Use a **fetcher + resource route** when a form lives somewhere that isn't "its o
 
 - **An `action` is a public endpoint.** Anyone, including bots, can send it any data without using your form. Validate everything on the server. Never trust a price, an ID or a hidden field from the browser.
 - **Don't log personal data.** Log which step failed (for example the name of a missing setting), never the name, email or message someone submitted.
-- **Spam protection is partial.** Both forms have a **honeypot** (see below), which stops simple bots. Mailchimp's double opt-in also protects the signup. Still to add before launch: a rate limit on `/contact` and `/subscribe` (Vercel firewall). A challenge such as Cloudflare Turnstile can be added later if spam gets through; it needs JavaScript, so the Contact form would stop working without it.
+- **Spam protection has three layers.** Both forms have a **honeypot** (see below), which stops simple bots. Both are also covered by a **rate limit** (see [Rate limiting](#rate-limiting-vercel-firewall)). Mailchimp's double opt-in protects the signup. A challenge such as Cloudflare Turnstile can be added later if spam gets through; it needs JavaScript, so the Contact form would stop working without it.
+
+### Rate limiting (Vercel Firewall)
+
+The rate limit is **not in the code**. It is a custom rule in the Vercel dashboard (project, then **Firewall**), so it doesn't appear in the repo and must be recreated if the project is ever rebuilt. It is a safety net for the Resend and Mailchimp accounts.
+
+| Setting | Value |
+|---|---|
+| Applies to | `POST` requests whose path starts with `/contact` or `/subscribe` (two condition groups; Vercel ORs groups together) |
+| Limit | 5 requests per 10 minutes per IP address, shared across both forms (fixed window) |
+| When exceeded | Deny with HTTP 429 |
+
+Things to know:
+
+- **Why "starts with":** with JavaScript on, React Router posts to `/contact.data` and `/subscribe.data`; without JavaScript the Contact form posts to `/contact`. Matching the prefix covers both. Only `POST` is counted, so ordinary page views never are.
+- **It applies to every deployment**, including Previews, because Firewall rules are project-wide. If you test a form five times in a few minutes you will be blocked yourself; wait out the window.
+- **Hobby allows one rate-limit rule**, which is why both forms share one rule. Check Vercel's pricing page for current limits if the plan changes.
+- **Blocked requests never reach our code.** Vercel answers at the edge, so the app can't show a message inside the form. Instead React Router shows the error page described next. A blocked visitor to the Contact form loses what they typed.
+- **Check the Firewall tab's traffic view** to see denied requests. If real visitors get blocked, raise the limit there.
+
+### Error pages (`ErrorBoundary`)
+
+When a route can't render, or a response isn't one the app understands, React Router replaces the page content with the `ErrorBoundary` exported from [`app/root.tsx`](app/root.tsx). The navbar and footer stay, because the boundary renders inside `SiteShell`. It handles:
+
+- **429 (Too many attempts):** what a visitor sees when the rate limit above blocks them. This is the page you get from a blocked form, because React Router treats Vercel's non-JSON 429 response as an error and renders the boundary.
+- **404 (Page not found):** an unknown URL.
+- **Anything else:** a generic "Something went wrong", which also covers unexpected crashes. The real error is never shown to visitors.
+
+How it is wired:
+
+1. `isRouteErrorResponse(error)` checks whether the error is an HTTP response; if so, `error.status` picks the message. Other thrown errors use the fallback.
+2. The wording lives in the `errors` block of [`app/config/site.ts`](app/config/site.ts) (keyed by status, plus `fallback` and the home link text), so the component holds no copy. To handle another status, add a key there and one branch in `root.tsx`.
+3. It sets its own `<title>` (for example "Too many attempts | Lil Mills Bakeshop") and has one `<h1>`, like every other page, plus a "Back to home" button.
+
+To see it locally, visit a URL that doesn't exist (for example `/nope`) for the 404 version. The 429 version can't be triggered locally; it appears when the Vercel rate limit blocks you on a deployment.
 
 ### Honeypot (spam trap)
 
@@ -537,11 +571,11 @@ Domain and email setup are not stored in this repo. Before changing DNS records,
 - The mailing list signup requires JavaScript, as does the mobile menu. Without JavaScript the Contact form, links and the Order online button still work.
 - All business content is placeholder, and the "Order online" link points to a placeholder that must be confirmed.
 - Styling is basic; the branding pass is still to come (colors, fonts, logo, favicon, component styles, final footer and navbar polish).
-- Spam protection is a honeypot plus Mailchimp's double opt-in; a rate limit (Vercel firewall) is still to do.
+- Spam protection is a honeypot, a Vercel Firewall rate limit (5 POSTs per 10 minutes per IP across both forms) and Mailchimp's double opt-in. A visitor who hits the rate limit sees the generic error page rather than a message inside the form.
 
 **Likely next steps**
 
-1. Add rate limiting, test the Mailchimp signup end to end on Production before launch, and make sure the existing subscribers are in the Mailchimp audience.
+1. Test the Mailchimp signup end to end on Production before launch, and make sure the existing subscribers are in the Mailchimp audience.
 2. Replace placeholder content in `app/config/site.ts`.
 3. Branding pass in `app/theme.ts`.
 4. Connect the real domain to Vercel (see Domains and DNS).
