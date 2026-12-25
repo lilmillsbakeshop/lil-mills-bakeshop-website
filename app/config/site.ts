@@ -48,6 +48,24 @@ export const site = {
   // page that carries only the Lil' Mill's brand before launch.
   orderUrl: "https://example.com/order",
 
+  // Text for the error page (root ErrorBoundary). Keyed by HTTP status;
+  // `fallback` covers everything else, including unexpected crashes.
+  errors: {
+    homeLink: "Back to home",
+    429: {
+      title: "Too many attempts",
+      body: "We've received a lot of requests from your connection. Please wait a few minutes and try again.",
+    },
+    404: {
+      title: "Page not found",
+      body: "We couldn't find the page you were looking for.",
+    },
+    fallback: {
+      title: "Something went wrong",
+      body: "Sorry about that. Please try again in a moment.",
+    },
+  },
+
   // Main navigation, in display order (used by the navbar and mobile menu).
   nav: [
     { label: "Home", to: "/" },

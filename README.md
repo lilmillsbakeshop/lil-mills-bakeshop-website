@@ -31,7 +31,7 @@ The site is being built in phases.
 
 Two things are intentionally unfinished, and you should know about them before launch:
 
-- **Both forms are wired to real services** (Contact sends email through Resend, the Home page signup adds people to Mailchimp), but they only work once the environment variables are set (see [Sending email](#sending-email-contact-form) and [Mailing list signup](#mailing-list-signup-subscribe-band)). Without them, each form shows a "couldn't send" message instead of pretending it worked. **Before launch, add the variables in Vercel and test both forms on a preview deployment.**
+- **Both forms are wired to real services** (Contact sends email through Resend, the Home page signup adds people to Mailchimp), but they only work once the environment variables are set (see [Sending email](#sending-email-contact-form) and [Mailing list signup](#mailing-list-signup-subscribe-band)). Without them, each form shows a "couldn't send" message instead of pretending it worked. The variables are set up in Vercel and both forms have been tested on a preview deployment (see [Environment variables](#environment-variables-in-vercel)).
 - **Styling is basic.** Colors, fonts and component styles are neutral placeholders. A branding pass will replace them (see [Layout, theme and content](#layout-theme-and-content)).
 
 ## Tech stack
@@ -147,7 +147,7 @@ Each file in `app/routes/` is a **route module**. React Router looks for specifi
 | `meta` | server and browser | The page title and description (`<title>`, `<meta>`) |
 | `loader` | **server only** | Fetch data before the page renders (not used yet; Phase 2) |
 | `action` | **server only** | Handle a form submission (`POST`) |
-| `ErrorBoundary` | server and browser | What to show if something throws (ours is in `root.tsx`) |
+| `ErrorBoundary` | server and browser | What to show if something throws (ours is in `root.tsx`; see [Error pages](#error-pages-errorboundary)) |
 
 A route with an `action` (or `loader`) but **no default component** is a **resource route**: just an endpoint with no page. `/subscribe` is one.
 
@@ -273,7 +273,41 @@ Use a **fetcher + resource route** when a form lives somewhere that isn't "its o
 
 - **An `action` is a public endpoint.** Anyone, including bots, can send it any data without using your form. Validate everything on the server. Never trust a price, an ID or a hidden field from the browser.
 - **Don't log personal data.** Log which step failed (for example the name of a missing setting), never the name, email or message someone submitted.
-- **Spam protection is partial.** Both forms have a **honeypot** (see below), which stops simple bots. Mailchimp's double opt-in also protects the signup. Still to add before launch: a rate limit on `/contact` and `/subscribe` (Vercel firewall). A challenge such as Cloudflare Turnstile can be added later if spam gets through; it needs JavaScript, so the Contact form would stop working without it.
+- **Spam protection has three layers.** Both forms have a **honeypot** (see below), which stops simple bots. Both are also covered by a **rate limit** (see [Rate limiting](#rate-limiting-vercel-firewall)). Mailchimp's double opt-in protects the signup. A challenge such as Cloudflare Turnstile can be added later if spam gets through; it needs JavaScript, so the Contact form would stop working without it.
+
+### Rate limiting (Vercel Firewall)
+
+The rate limit is **not in the code**. It is a custom rule in the Vercel dashboard (project, then **Firewall**), so it doesn't appear in the repo and must be recreated if the project is ever rebuilt. It is a safety net for the Resend and Mailchimp accounts.
+
+| Setting | Value |
+|---|---|
+| Applies to | `POST` requests whose path starts with `/contact` or `/subscribe` (two condition groups; Vercel ORs groups together) |
+| Limit | 5 requests per 10 minutes per IP address, shared across both forms (fixed window) |
+| When exceeded | Deny with HTTP 429 |
+
+Things to know:
+
+- **Why "starts with":** with JavaScript on, React Router posts to `/contact.data` and `/subscribe.data`; without JavaScript the Contact form posts to `/contact`. Matching the prefix covers both. Only `POST` is counted, so ordinary page views never are.
+- **It applies to every deployment**, including Previews, because Firewall rules are project-wide. If you test a form five times in a few minutes you will be blocked yourself; wait out the window.
+- **Hobby allows one rate-limit rule**, which is why both forms share one rule. Check Vercel's pricing page for current limits if the plan changes.
+- **Blocked requests never reach our code.** Vercel answers at the edge, so the app can't show a message inside the form. Instead React Router shows the error page described next. A blocked visitor to the Contact form loses what they typed.
+- **Check the Firewall tab's traffic view** to see denied requests. If real visitors get blocked, raise the limit there.
+
+### Error pages (`ErrorBoundary`)
+
+When a route can't render, or a response isn't one the app understands, React Router replaces the page content with the `ErrorBoundary` exported from [`app/root.tsx`](app/root.tsx). The navbar and footer stay, because the boundary renders inside `SiteShell`. It handles:
+
+- **429 (Too many attempts):** what a visitor sees when the rate limit above blocks them. This is the page you get from a blocked form, because React Router treats Vercel's non-JSON 429 response as an error and renders the boundary.
+- **404 (Page not found):** an unknown URL.
+- **Anything else:** a generic "Something went wrong", which also covers unexpected crashes. The real error is never shown to visitors.
+
+How it is wired:
+
+1. `isRouteErrorResponse(error)` checks whether the error is an HTTP response; if so, `error.status` picks the message. Other thrown errors use the fallback.
+2. The wording lives in the `errors` block of [`app/config/site.ts`](app/config/site.ts) (keyed by status, plus `fallback` and the home link text), so the component holds no copy. To handle another status, add a key there and one branch in `root.tsx`.
+3. It sets its own `<title>` (for example "Too many attempts | Lil Mills Bakeshop") and has one `<h1>`, like every other page, plus a "Back to home" button.
+
+To see it locally, visit a URL that doesn't exist (for example `/nope`) for the 404 version. The 429 version can't be triggered locally; it appears when the Vercel rate limit blocks you on a deployment.
 
 ### Honeypot (spam trap)
 
@@ -494,11 +528,34 @@ Edit `orderUrl` in `app/config/site.ts`. It currently holds a placeholder that m
 
 **Hosting.** The site is built for [Vercel](https://vercel.com). Once the Vercel project is connected to the GitHub repository, pushing triggers a build: branches get their own **preview deployments** (a temporary URL you can test and share), and the production branch deploys to the live site. The build runs `npm run build`, and the `@vercel/react-router` preset turns the server code into Vercel Functions and serves the prerendered pages as static files. The preset is configured in `react-router.config.ts`; you shouldn't need a `vercel.json`.
 
-**Environment variables.** Set them in the Vercel project settings, not in the repo. Today: `RESEND_API_KEY`, `CONTACT_FROM_EMAIL` and `CONTACT_TO_EMAIL` (see [Sending email](#sending-email-contact-form)), and `MAILCHIMP_API_KEY` and `MAILCHIMP_AUDIENCE_ID` (see [Mailing list signup](#mailing-list-signup-subscribe-band)). Later: Square credentials. Without them the forms can't send and show an error.
+### Environment variables in Vercel
 
-**Domains and DNS.** Domain and email setup are not stored in this repo. Before changing DNS records, note the existing email-related records (MX, SPF, DKIM) so email keeps working, and don't remove the sending subdomain's records (see [Sending email](#sending-email-contact-form)).
+Set them in the Vercel project settings (**Settings, then Environment Variables**), never in the repo. The names are listed in [`.env.example`](.env.example). Without them the forms can't send and show an error. Later: Square credentials.
 
-**Routine upkeep**
+Vercel has separate **Production** (deploys from `main`, the live site) and **Preview** (every other branch and pull request) environments. We give each its own values so that testing never touches real data:
+
+| Variable | Production | Preview |
+|---|---|---|
+| `RESEND_API_KEY` | Production API key | Dev API key |
+| `CONTACT_FROM_EMAIL` | `contact@send.lilmillsbakeshop.com` | Same |
+| `CONTACT_TO_EMAIL` | The bakery's inbox (info@lilmillsbakeshop.com) | The developer's own inbox |
+| `MAILCHIMP_API_KEY` | Production API key | Dev API key |
+| `MAILCHIMP_AUDIENCE_ID` | The "Lil Mills Bakeshop Audience" | The "Test Audience" |
+
+Things to know:
+
+- **A preview deployment never emails the owner or adds to her real audience.** Test submissions on previews go to the developer's inbox and the Test Audience.
+- **Local development** uses the dev values from your own `.env` (gitignored), the same ones Preview uses. Do not use the Production keys locally.
+- **Changes only apply to new deployments.** After editing a variable, redeploy for it to take effect.
+- **Don't use "Import .env" in Vercel.** It would copy the dev values into every environment. Add each variable by hand and choose its environment.
+- Mark API keys as **Sensitive** in Vercel, and keep a copy of the keys in a password manager; Vercel won't show them again.
+- The values themselves are not stored anywhere in this repo. If you add a variable, add its name to `.env.example` and a row to the table above.
+
+### Domains and DNS
+
+Domain and email setup are not stored in this repo. Before changing DNS records, note the existing email-related records (MX, SPF, DKIM) so email keeps working, and don't remove the sending subdomain's records (see [Sending email](#sending-email-contact-form)).
+
+### Routine upkeep
 
 - Update dependencies periodically (`npm outdated`, then update, then run `npm run typecheck` and `npm run build`, then click through the site).
 - Watch Node's support schedule and move `.nvmrc` and `engines` in `package.json` forward before a version reaches end of life.
@@ -510,18 +567,18 @@ Edit `orderUrl` in `app/config/site.ts`. It currently holds a placeholder that m
 
 **Known limitations (Phase 1)**
 
-- Both forms depend on environment variables (Resend, Mailchimp) that must be set in Vercel before launch; until then they show an error instead of working.
+- Both forms depend on environment variables (Resend, Mailchimp) set in Vercel; if one is missing in an environment, the form shows an error instead of working.
 - The mailing list signup requires JavaScript, as does the mobile menu. Without JavaScript the Contact form, links and the Order online button still work.
 - All business content is placeholder, and the "Order online" link points to a placeholder that must be confirmed.
 - Styling is basic; the branding pass is still to come (colors, fonts, logo, favicon, component styles, final footer and navbar polish).
-- Spam protection is a honeypot plus Mailchimp's double opt-in; a rate limit (Vercel firewall) is still to do.
+- Spam protection is a honeypot, a Vercel Firewall rate limit (5 POSTs per 10 minutes per IP across both forms) and Mailchimp's double opt-in. A visitor who hits the rate limit sees the generic error page rather than a message inside the form.
 
 **Likely next steps**
 
-1. Set the environment variables in Vercel and test both forms on a preview deployment, add rate limiting, and make sure the existing subscribers are in the Mailchimp audience.
+1. Test the Mailchimp signup end to end on Production before launch, and make sure the existing subscribers are in the Mailchimp audience.
 2. Replace placeholder content in `app/config/site.ts`.
 3. Branding pass in `app/theme.ts`.
-4. Deploy to a Vercel preview and test the forms end to end.
+4. Connect the real domain to Vercel (see Domains and DNS).
 5. **Phase 2:** online ordering with Square, plus a way for the owner to post announcements and specials herself (for example a headless CMS). Pages showing that kind of data must **not** be prerendered; render them on request, with a short cache.
 
 ## Glossary
