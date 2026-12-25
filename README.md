@@ -551,6 +551,45 @@ Things to know:
 - Mark API keys as **Sensitive** in Vercel, and keep a copy of the keys in a password manager; Vercel won't show them again.
 - The values themselves are not stored anywhere in this repo. If you add a variable, add its name to `.env.example` and a row to the table above.
 
+### Vercel plan: why Hobby is enough
+
+**Decision (December 2026):** the site runs on Vercel's free **Hobby** plan. Based on the developer's research, the rule that commercial projects must use Pro does not apply to this site (the pricing page itself says nothing about commercial use). The numbers below show there is plenty of room for this project, and they tell you when to revisit the decision.
+
+**Limits that matter here.** Figures are from [vercel.com/pricing](https://vercel.com/pricing) as of 2026-12-24; plans change, so re-check the page before relying on them. All are per month.
+
+| Resource | Hobby allowance | How this site uses it |
+|---|---|---|
+| Fast Data Transfer (bandwidth) | 100 GB | Every page and asset served to visitors |
+| CDN Requests | 1M | One per file loaded (HTML, JavaScript, CSS, images) |
+| Function Invocations | 1M | Only form submissions, because `/` and `/contact` are prerendered static files |
+| Fluid Active CPU (functions) | 4 hours | Tiny; form handlers run for milliseconds |
+| Firewall rate-limit requests | 1M allowed | Our rule only inspects `POST` requests |
+| Firewall custom rules | up to 3 | We use 1 (see [Rate limiting](#rate-limiting-vercel-firewall)) |
+| Build minutes, deployments | included / unlimited | No concern |
+| Developer seats | 1 | See "Things to know" below |
+| Runtime log retention | 1 hour | See "Things to know" below |
+
+**Traffic scenarios.** These are **estimates, not measurements**. We assumed about 25 requests and 2 MB per visit, which is generous: it allows for the photos and carousel planned later, and today's pages are much lighter. Real numbers will be lower for returning visitors whose browsers cache files.
+
+| Visits per month | CDN requests (of 1M) | Data transfer (of 100 GB) | Verdict |
+|---|---|---|---|
+| 2,000 (a realistic start) | ~50K (5%) | ~4 GB (4%) | Tiny |
+| 10,000 | ~250K (25%) | ~20 GB (20%) | Fine |
+| 25,000 | ~625K (63%) | ~50 GB (50%) | Fine |
+| 40,000+ | ~1M (at the cap) | ~80 GB | The request cap is reached first |
+
+For a single-location bakery, 40,000 visits a month would be several times normal traffic, so the business would have to grow a lot before this matters. Form traffic is negligible: even 1,000 submissions a month is about 0.1% of the function allowance.
+
+**Things to know**
+
+- **Hobby is a hard cap.** Vercel says Hobby accounts are "limited to the usage caps and cannot purchase additional usage," and the pricing page doesn't say exactly what happens at the limit (probably the site stops serving until the month resets; check [Vercel's limits docs](https://vercel.com/docs/limits)). A viral post is the realistic risk. The fix is upgrading to **Pro** ($20 a month) from the dashboard. Turn on Vercel's usage alerts so you see it coming.
+- **Runtime logs are kept for only 1 hour.** If a visitor reports that a form failed, the Vercel logs are probably gone. Check Resend's and Mailchimp's own dashboards for delivery history instead.
+- **One developer seat.** More seats need Pro. This matters if the developer and the owner both need dashboard access.
+- **Phase 2 will use more.** Server-rendered pages with a short cache plus Square calls use more function invocations and CPU, but the 4-hour CPU allowance is still likely to be enough for hundreds of thousands of requests a month. Image Optimization is capped at 5,000 transformations a month on Hobby, so serve product photos from Square's or the CMS's own image CDN instead of Vercel's if the catalog is large.
+- **Pro overages are cheap if ever needed.** The pricing page lists function invocations at $0.60 per 1M and rate-limit requests at $0.50 per 1M.
+
+**When to revisit:** check the project's **Usage** tab monthly for the first few months after launch. Move to Pro if any cap passes about 70%, if the site is ever blocked for exceeding a limit, or when Phase 2 needs a second seat.
+
 ### Domains and DNS
 
 Domain and email setup are not stored in this repo. Before changing DNS records, note the existing email-related records (MX, SPF, DKIM) so email keeps working, and don't remove the sending subdomain's records (see [Sending email](#sending-email-contact-form)).
