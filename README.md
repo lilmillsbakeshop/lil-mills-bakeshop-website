@@ -31,7 +31,7 @@ The site is being built in phases.
 
 Two things are intentionally unfinished, and you should know about them before launch:
 
-- **Both forms are wired to real services** (Contact sends email through Resend, the Home page signup adds people to Mailchimp), but they only work once the environment variables are set (see [Sending email](#sending-email-contact-form) and [Mailing list signup](#mailing-list-signup-subscribe-band)). Without them, each form shows a "couldn't send" message instead of pretending it worked. **Before launch, add the variables in Vercel and test both forms on a preview deployment.**
+- **Both forms are wired to real services** (Contact sends email through Resend, the Home page signup adds people to Mailchimp), but they only work once the environment variables are set (see [Sending email](#sending-email-contact-form) and [Mailing list signup](#mailing-list-signup-subscribe-band)). Without them, each form shows a "couldn't send" message instead of pretending it worked. The variables are set up in Vercel and both forms have been tested on a preview deployment (see [Environment variables](#environment-variables-in-vercel)).
 - **Styling is basic.** Colors, fonts and component styles are neutral placeholders. A branding pass will replace them (see [Layout, theme and content](#layout-theme-and-content)).
 
 ## Tech stack
@@ -494,11 +494,34 @@ Edit `orderUrl` in `app/config/site.ts`. It currently holds a placeholder that m
 
 **Hosting.** The site is built for [Vercel](https://vercel.com). Once the Vercel project is connected to the GitHub repository, pushing triggers a build: branches get their own **preview deployments** (a temporary URL you can test and share), and the production branch deploys to the live site. The build runs `npm run build`, and the `@vercel/react-router` preset turns the server code into Vercel Functions and serves the prerendered pages as static files. The preset is configured in `react-router.config.ts`; you shouldn't need a `vercel.json`.
 
-**Environment variables.** Set them in the Vercel project settings, not in the repo. Today: `RESEND_API_KEY`, `CONTACT_FROM_EMAIL` and `CONTACT_TO_EMAIL` (see [Sending email](#sending-email-contact-form)), and `MAILCHIMP_API_KEY` and `MAILCHIMP_AUDIENCE_ID` (see [Mailing list signup](#mailing-list-signup-subscribe-band)). Later: Square credentials. Without them the forms can't send and show an error.
+### Environment variables in Vercel
 
-**Domains and DNS.** Domain and email setup are not stored in this repo. Before changing DNS records, note the existing email-related records (MX, SPF, DKIM) so email keeps working, and don't remove the sending subdomain's records (see [Sending email](#sending-email-contact-form)).
+Set them in the Vercel project settings (**Settings, then Environment Variables**), never in the repo. The names are listed in [`.env.example`](.env.example). Without them the forms can't send and show an error. Later: Square credentials.
 
-**Routine upkeep**
+Vercel has separate **Production** (deploys from `main`, the live site) and **Preview** (every other branch and pull request) environments. We give each its own values so that testing never touches real data:
+
+| Variable | Production | Preview |
+|---|---|---|
+| `RESEND_API_KEY` | Production API key | Dev API key |
+| `CONTACT_FROM_EMAIL` | `contact@send.lilmillsbakeshop.com` | Same |
+| `CONTACT_TO_EMAIL` | The bakery's inbox (info@lilmillsbakeshop.com) | The developer's own inbox |
+| `MAILCHIMP_API_KEY` | Production API key | Dev API key |
+| `MAILCHIMP_AUDIENCE_ID` | The "Lil Mills Bakeshop Audience" | The "Test Audience" |
+
+Things to know:
+
+- **A preview deployment never emails the owner or adds to her real audience.** Test submissions on previews go to the developer's inbox and the Test Audience.
+- **Local development** uses the dev values from your own `.env` (gitignored), the same ones Preview uses. Do not use the Production keys locally.
+- **Changes only apply to new deployments.** After editing a variable, redeploy for it to take effect.
+- **Don't use "Import .env" in Vercel.** It would copy the dev values into every environment. Add each variable by hand and choose its environment.
+- Mark API keys as **Sensitive** in Vercel, and keep a copy of the keys in a password manager; Vercel won't show them again.
+- The values themselves are not stored anywhere in this repo. If you add a variable, add its name to `.env.example` and a row to the table above.
+
+### Domains and DNS
+
+Domain and email setup are not stored in this repo. Before changing DNS records, note the existing email-related records (MX, SPF, DKIM) so email keeps working, and don't remove the sending subdomain's records (see [Sending email](#sending-email-contact-form)).
+
+### Routine upkeep
 
 - Update dependencies periodically (`npm outdated`, then update, then run `npm run typecheck` and `npm run build`, then click through the site).
 - Watch Node's support schedule and move `.nvmrc` and `engines` in `package.json` forward before a version reaches end of life.
@@ -510,7 +533,7 @@ Edit `orderUrl` in `app/config/site.ts`. It currently holds a placeholder that m
 
 **Known limitations (Phase 1)**
 
-- Both forms depend on environment variables (Resend, Mailchimp) that must be set in Vercel before launch; until then they show an error instead of working.
+- Both forms depend on environment variables (Resend, Mailchimp) set in Vercel; if one is missing in an environment, the form shows an error instead of working.
 - The mailing list signup requires JavaScript, as does the mobile menu. Without JavaScript the Contact form, links and the Order online button still work.
 - All business content is placeholder, and the "Order online" link points to a placeholder that must be confirmed.
 - Styling is basic; the branding pass is still to come (colors, fonts, logo, favicon, component styles, final footer and navbar polish).
@@ -518,10 +541,10 @@ Edit `orderUrl` in `app/config/site.ts`. It currently holds a placeholder that m
 
 **Likely next steps**
 
-1. Set the environment variables in Vercel and test both forms on a preview deployment, add rate limiting, and make sure the existing subscribers are in the Mailchimp audience.
+1. Add rate limiting, test the Mailchimp signup end to end on Production before launch, and make sure the existing subscribers are in the Mailchimp audience.
 2. Replace placeholder content in `app/config/site.ts`.
 3. Branding pass in `app/theme.ts`.
-4. Deploy to a Vercel preview and test the forms end to end.
+4. Connect the real domain to Vercel (see Domains and DNS).
 5. **Phase 2:** online ordering with Square, plus a way for the owner to post announcements and specials herself (for example a headless CMS). Pages showing that kind of data must **not** be prerendered; render them on request, with a short cache.
 
 ## Glossary
